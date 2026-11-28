@@ -40,13 +40,20 @@ def progress_bar(
 
 def coords(x: int | tuple, y: int = None) -> str:
     """
-    Returns a string representation of coordinates.
+    Returns a position as a phrase relative to the Cornucopia, such as
+    "at the Cornucopia" or "2 cells north and 1 east of the Cornucopia".
+    Positive y is north and positive x is east.
     """
     if y is None:
         x, y = x
-    n = y
-    w = -x
-    return f"({n:+}°N {w:+}°W)"
+    if x == 0 and y == 0:
+        return "at the Cornucopia"
+    parts = []
+    if y != 0:
+        parts.append(f"{abs(y)} cell{'s' if abs(y) > 1 else ''} {'north' if y > 0 else 'south'}")
+    if x != 0:
+        parts.append(f"{abs(x)} cell{'s' if abs(x) > 1 else ''} {'east' if x > 0 else 'west'}")
+    return " and ".join(parts) + " of the Cornucopia"
 
 
 def unique(lst: list) -> list:
@@ -266,8 +273,9 @@ def smart_input(
         try:
             if validator(user_input):
                 return user_input
-        except:
-            print(error_message)
+        except Exception:
+            pass
+        print(error_message)
 
 
 def str2random(s: str, N: int) -> tuple:

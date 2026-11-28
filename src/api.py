@@ -1,4 +1,5 @@
 import copy
+import sys
 import os
 from typing import TypeVar, Any
 import pandas as pd  # only for logging
@@ -134,17 +135,17 @@ def api(
     names = [agent.name for agent in agents]
     assert len(names) == len(utils.unique(names)), "All agents must have unique names."
 
-    # Check if headless mode should be used
-    if not verbose and not save_txt and not save_tsv:
-        headless = True
-    else:
-        headless = False
+    # Messages are full of emojis, which a default Windows console cannot
+    # encode. Switch the output to UTF-8 where possible.
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
 
-    # Check if headless mode should be used
-    if not verbose and not save_txt and not save_tsv:
-        headless = True
-    else:
-        headless = False
+    # Headless mode (no messages at all) is only possible if nobody reads
+    # them: neither the console, the logs, nor any of the agents
+    needs_messages = any(agent.needs_messages for agent in agents)
+    headless = not verbose and not save_txt and not save_tsv and not needs_messages
 
     # Create the game object
     game_ = game.Game(character_names=[agent.name for agent in agents], map_name=map_name, headless=headless)

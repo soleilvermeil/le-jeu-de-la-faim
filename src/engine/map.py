@@ -129,7 +129,18 @@ class Map:
 
 
 
-    def draw(self, discovered_cells, current_position: tuple[int, int], inner_cell_width: int = 3) -> str:
+    def draw(
+        self,
+        discovered_cells,
+        current_position: tuple[int, int],
+        inner_cell_width: int = 3,
+        danger_cells: list[tuple[int, int]] = (),
+    ) -> str:
+        """
+        Draws the map as seen by a character: discovered cells show their
+        biome, others a question mark, and cells in `danger_cells` a fire.
+        The current position is framed by `>` and `<`.
+        """
 
         corner = ""
         v_edge = ""
@@ -141,12 +152,14 @@ class Map:
         for y in range(TERRAIN_RADIUS, -TERRAIN_RADIUS-1, -1):
             result += v_edge
             for x in range(-TERRAIN_RADIUS, TERRAIN_RADIUS+1):
-                if (x, y) in discovered_cells and (x, y) != current_position:
+                if (x, y) in danger_cells:
+                    icon = "🔥"
+                elif (x, y) in discovered_cells:
                     icon = self.cells[(x, y)].icon
-                elif (x, y) in discovered_cells and (x, y) == current_position:
-                    icon = ">" + self.cells[(x, y)].icon + "<"
                 else:
                     icon = "❓"
+                if (x, y) == current_position:
+                    icon = ">" + icon + "<"
                 result += f"{icon:^{inner_cell_width}}" + v_edge
             result += "\n"
             result += (corner + h_edge * inner_cell_width) * (2 * TERRAIN_RADIUS + 1) + corner + "\n"

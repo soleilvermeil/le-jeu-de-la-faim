@@ -6,7 +6,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
 # Importing game module
 from src.api import api
-from src.agents.cmd import CMDAgent, PersonalityAgent
+from src.agents import CMDAgent, PersonalityAgent
 from src.shared import utils
 
 
@@ -96,7 +96,7 @@ if __name__ == '__main__':
         error_message="Invalid district number. Please enter a number between 1 and 12.",
         default=12,
     ))
-    gender = {"m": "male", "f": "female"}[utils.Anysmart_input(
+    gender = {"m": "male", "f": "female"}[utils.smart_input(
         prompt="Are you male or female? (m/f): ",
         validator=lambda x: x in ["m", "f"],
         error_message="Invalid gender. Please enter 'm' or 'f'.",
@@ -124,6 +124,7 @@ if __name__ == '__main__':
                 name=name_,
                 hostility=value["personality"]["hostility"],
                 resilience=value["personality"]["resilience"],
+                impulsivity=value["personality"]["impulsivity"],
             ))
 
     # Start the game

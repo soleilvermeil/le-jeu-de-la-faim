@@ -3,16 +3,16 @@
         "🔪➕ {character} managed to get {weapon}",
         "🔪➕ {character} rushed at {weapon}"
     ],
-    "🔪💀 {attacker} slained {attacked}": [
+    "🔪💀 {attacker} slew {attacked}": [
         "🔪💀 {attacker} killed {attacked}",
         "🔪💀 {attacker} left {attacked} no chance",
         "🔪💀 {attacker} immediately killed {attacked}",
         "🔪💀 {attacker} destroyed {attacked}"
     ],
-    "💨🌳 {character} fled far into the forest": [
-        "💨🌳 {character} ran away into the forest",
-        "💨🌳 {character} disappeared into the forest",
-        "💨🌳 {character} escaped into the forest"
+    "💨🌳 {character} fled into the arena": [
+        "💨🌳 {character} ran away into the arena",
+        "💨🌳 {character} disappeared from sight",
+        "💨🌳 {character} escaped into the arena"
     ],
     "🔪😈 {attacking} attacked {attacked} with {weapon}": [
         "🔪😈 {attacking} didn't hesitate to throw themself at {attacked} with {weapon}",
@@ -65,7 +65,7 @@
         "🔪❌ {attacker} tried to attack {attacked}, but they managed to dodge",
         "🔪❌ {attacker} was about to attack {attacked}, but suddenly changed their mind and let them live"
     ],
-    "🔥🔥 Deadly zone is occuring {hazard_region}": [
+    "🔥🔥 Deadly zone is occurring {hazard_region}": [
         "🔥🔥 A blazing wildfire erupts to the {hazard_region}, consuming everything in its path",
         "🔥🔥 The ground trembles violently to the {hazard_region} as a sudden earthquake tears through the terrain",
         "🔥🔥 Acidic rain begins to pour in the {hazard_region}",

@@ -45,6 +45,8 @@ class Response(BaseModel):
 
 class LLMAgent(BaseAgent):
 
+    needs_messages = True
+
     def __init__(
         self,
         name: str,

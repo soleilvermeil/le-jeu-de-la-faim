@@ -8,33 +8,42 @@ This repository contains a Python-based simulator for the Hunger Games.  It allo
 * **Detailed Simulation:** The game simulates various aspects of the Hunger Games, including movement, combat, resource gathering, day/night cycles, and random events.
 * **Extensible Framework:**  The modular design allows for easy customization and extension. You can add new AI models, events, and game mechanics.
 * **Logging and Analysis:** The simulator provides options for logging game events in detail, enabling analysis of agent performance and game dynamics.  Output can be saved in TXT or TSV format.
-* **Example Scripts:**  Includes example scripts (`example_1.py`, `example_2.py`, `example_3.py`) demonstrating different configurations and usage scenarios.
+* **Example Scripts:**  Includes example scripts (`example_1.py` to `example_5.py`) demonstrating different configurations and usage scenarios.
+
+## Play it yourself
+
+```
+pip install -r requirements.txt
+python examples/example_4.py
+```
+
+You play one tribute against 23 computer-controlled ones. At each prompt, type the number of your choice (or the start of an action, e.g. `g` for gather or `n` for go north). The rules are in [docs/rules.md](docs/rules.md), and the exact numbers in [docs/mechanics.md](docs/mechanics.md).
 
 ## Getting Started:
 
-1. **Prerequisites:** Ensure you have Python 3 installed along with the required libraries (OpenAI, pydantic).  Example installation:  `pip install openai pydantic` (You may need to install additional libraries depending on the chosen AI model).
+1. **Prerequisites:** Ensure you have Python 3 installed, then install the required libraries with `pip install -r requirements.txt`.
 2. **Configuration:**  Modify the example scripts or create your own to define the tributes, their AI models, and other game parameters.  For ChatGPT integration, you'll set the variable `OPENAI_API_KEY`.
 3. **Run the Simulation:** Execute the Python script to start the simulation.  Use the `verbose` flag to print detailed game events to the console.
 4. **Analyze the Results:** Examine the generated log files to understand the progression of the game and the performance of different AI strategies.
 
 ## Code Structure:
 
-* **`game/`:** Contains all the game logic and core functionality.
-  * **`game/core/`:** Contains the core game logic, including character management, map generation, weapon definitions, and event handling.
-  * **`game/agents/`:** Contains the different AI models available for agents, including random, rule-based, ChatGPT-powered and user-controllable agents, namely:
+* **`src/`:** Contains all the game logic and core functionality.
+  * **`src/engine/`:** Contains the core game logic, including character management, map generation, weapon definitions, and event handling. All tunable values live in `src/engine/constants.py`.
+  * **`src/agents/`:** Contains the different AI models available for agents, including random, rule-based, ChatGPT-powered and user-controllable agents, namely:
     | File | Model | Description |
     | --- | --- | --- |
-    | `random_agent.py` | Random Agent | Makes random decisions while trying to maintain vitals above zero. |
-    | `personality_agent.py` | Personality Agent | Makes decisions based on given `hostility` and `resilience` values. |
-    | `llm_agent.py` | ChatGPT Agent | Uses ChatGPT to make decisions. |
-    | `cmd_agent.py` | User-Controlled Agent | Allows the user to control the agent. |
-  * `game/interface.py`: Provides the interface for interacting with the game, managing agents, and running simulations.
-  * `game/utils.py`: Contains utility functions used throughout the project.
+    | `random.py` | Random Agent | Makes random decisions while trying to maintain vitals above zero. |
+    | `personality.py` | Personality Agent | Makes decisions based on given `hostility`, `resilience` and `impulsivity` values. |
+    | `llm.py` | ChatGPT Agent | Uses ChatGPT to make decisions. |
+    | `cmd.py` | User-Controlled Agent | Allows the user to control the agent. |
+  * `src/api.py`: Provides the interface for interacting with the game, managing agents, and running simulations.
+  * `src/shared/utils.py`: Contains utility functions used throughout the project.
 * **`examples/`:** Contains example scripts demonstrating different usage scenarios.
   * `examples/example_1.py` is a minimal example, with agents set to have a random behaviour;
   * `examples/example_2.py` is an example where agents have each a given `hostility` and `resilience`, giving more unique behaviours;
   * `examples/example_3.py` introduces to the use of ChatGPT.
-  * `examples/example_4.py` is an example where one agent is controlled by the user.
+  * `examples/example_4.py` lets you play one tribute yourself.
 
 ## Minimal example
 
