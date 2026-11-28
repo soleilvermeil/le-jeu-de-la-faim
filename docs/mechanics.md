@@ -1,118 +1,85 @@
-
-
-
 # Le Jeu de la Faim
 
 ## Core Game Mechanics
 
+All values below come from [`src/engine/constants.py`](../src/engine/constants.py). If you change a constant, update this page.
+
 ### Basic Information
 - The game is a survival simulation where multiple tributes compete until only one remains
-- The game alternates between day and night cycles
-- Each turn has two phases: movement and action
+- Turns alternate between day and night. A "turn" below means one of them (half a day)
+- Each turn has two phases: movement, then action. Needs (water, food, sleep) and sponsor gifts are resolved at the end of each turn
 
 ### Character Stats
-- Health (Max: 10) - Reduced by attacks, death at 0
-- Mental (Max: 2) - Reduced by lack of sleep
-- Energy (Max: 2) - Used for staying awake at night
-- Hunger (Max: 10) - Must eat regularly
-- Thirst (Max: 5) - Must drink regularly
-- Hype (Max: 100) - Determines sponsor gift probability
+- Health (max 10): reduced by attacks, death at 0
+- Thirst (max 3): see below
+- Hunger (max 5): see below
+- Energy (max 2) and Mind (max 2): see below
+- Hype (max 100): sponsor gift probability
+
+### Water, food and sleep
+- At the end of each turn, a tribute who carries water drinks 1 and their thirst refills to 3. Otherwise thirst drops by 1; a tribute whose thirst is already 0 dies. With no water, you can therefore get through 3 more turns, and die at the end of the 4th
+- Food works the same way, with a maximum of 5
+- At the end of each night, a tribute who did not complete a rest loses 1 energy, or 1 mind once energy is 0. A tribute with 0 energy and 0 mind dies. With full stats, you can skip 4 nights of rest
+- Resting gives +1 energy (day or night). A rest is cancelled if you are attacked during it
 
 ### Map and Movement
-- The arena is a square grid with the cornucopia at the center (0,0)
-- Players can move one space per turn (north, south, east, west) or stay put
-- Different terrain types affect resource gathering:
-  - Forest (🌳) - Balanced resources
-  - Lake (💦) - 3x water multiplier
-  - Rain Forest (🌴) - 2x water multiplier
-  - Dry Forest (🌵) - No food/water available
-  - Cornucopia (🌽) - 3x weapon probability, guaranteed dangerous weapons
+- The arena is a 5×5 grid with the Cornucopia at the centre (0, 0). North is +y, east is +x
+- Players can move one cell per turn (north, south, east, west) or stay put. Moving against the edge is not offered
+- When you move into a cell, you are told which tributes stayed in it
+- If you stay in the same cell 3 turns in a row, your position is announced to everyone
+- One of four maps is picked at random. Multipliers apply to the amount of food and water found; visibility is the chance that a hunter notices you:
+
+| Map | Cell | Food | Water | Visibility | Other |
+| --- | --- | --- | --- | --- | --- |
+| all | Cornucopia 🌽 | ×0.5 | ×0.5 | 100% | weapon chance ×3, always real weapons |
+| forest | Forest 🌳 | ×1 | ×1 | 50% | |
+| forest | Lake 💦 | ×1 | ×3 | 90% | |
+| forest | Rain forest 🌴 | ×1 | ×1.5 | 50% | |
+| forest | Dry forest 🌵 | ×0.5 | ×0.5 | 50% | |
+| jungle | Jungle 🌴 | ×1.5 | ×1.5 | 50% | |
+| jungle | Lush jungle 🌿 | ×3 | ×2 | 50% | |
+| jungle | River 🌊 | ×1 | ×3 | 90% | |
+| ruins | Collapsed building 🏚️ | ×0.2 | ×0.5 | 50% | weapons ×1.5, 50% real |
+| ruins | Ruined store 🏪 | ×1.5 | ×1 | 50% | weapons ×1.5, 50% real |
+| colosseum | Dark corridor 🏰 | ×0.1 | ×0.1 | 30% | |
+| colosseum | Wide room 🏰 | ×0.1 | ×0.1 | 100% | |
 
 ### Actions
-1. Hunt - Attack other tributes
-2. Gather - Collect resources
-3. Rest - Recover energy
-4. Hide - Stay safe with low chance of resources
-
-### Resource Management
-- Food and water are consumed each turn
-- Running out of either results in death
-- Resources can be obtained through:
-  - Gathering (90% success rate, 1-3 resources)
-  - Hiding (10% success rate, 1-2 resources)
-  - Sponsor gifts (probability based on hype)
+1. Hunt: attack a tribute in your cell (see Combat)
+2. Gather: 90% success (63% at night). On success, 20% chance (times the cell's weapon multiplier) of finding a weapon; otherwise 1 to 3 items, split randomly between food and water, then multiplied by the cell's multipliers
+3. Rest: +1 energy, if nobody attacks you
+4. Hide: you cannot be attacked. 10% chance of finding 1 to 2 items, or a natural weapon
 
 ### Combat System
-- Weapons have different damage values (1-5)
-- Base hunt success rate: 70%
-- Night reduces success rate by 30%
-- Vulnerability multipliers:
-  - Gathering: 2x damage
-  - Resting: 4x damage
-  - Running (first turn): 2x damage
+- Each hunter picks a random tribute in their cell who is not hiding and whom they notice (cell visibility). If there is nobody, the hunt finds no one
+- Hits succeed 70% of the time (49% at night)
+- Damage is the attacker's best weapon: bare hands 1, natural weapons (rock, branch…) 2, real weapons 3 to 5
+- Damage is multiplied by the victim's action: ×1 hunting, ×2 gathering, ×4 resting, ×2 running away from the Cornucopia
+- The killer loots the victim's whole bag and takes their hype
 
 ### Hype System
-Actions affect sponsor approval:
-- Killing: +30 hype
-- Attacking: +20 hype
-- Being attacked: +20 hype
-- Hunting: +10 hype
-- Gathering: 0 hype
-- Resting: -10 hype
-- Hiding: -30 hype
+| Event | Hype |
+| --- | --- |
+| Hitting someone | +20 |
+| Killing someone | +30, plus the victim's hype (on top of the +20 for the hit) |
+| Being hit and surviving | +20 |
+| Hunting, gathering | 0 |
+| Resting | −10 |
+| Hiding | −30 |
 
-## Strategic Implications
+### Sponsor Gifts
+- At the end of each turn, the chance of a gift is hype / 100
+- The gift is chosen among what you lack: 1 water (if your bag has none and you are thirsty), 1 food (same for hunger), medicine (+5 health, if hurt) or a real weapon (if unarmed). It also restores 1 mind
+- If you lack nothing, the drone crashes and the gift is lost
+- After any gift attempt, your hype is halved
 
-### Early Game (Cornucopia)
-- High-risk, high-reward decision:
-  - Running towards: 
-    - Pros: Better weapons (3-5 damage)
-    - Cons: High death risk
-  - Running away:
-    - Pros: Safety
-    - Cons: Only basic weapons available (1-2 damage)
+### The Bloodbath (first turn)
+- Run towards: you get a real weapon (3 to 5 damage). Then each fighter, in random order, kills another fighter still standing. Roughly a third of all tributes die here
+- Run away: 70% of the runners flee cleanly. The others are each hit by a random surviving fighter (×2 damage)
+- Every survivor ends up in a cell next to the Cornucopia
 
-### Resource Management
-- Critical thresholds:
-  - Water lasts 5 turns max
-  - Food lasts 10 turns max
-  - Energy depletes at night unless resting
-- Optimal gathering locations:
-  - Lakes for water priority
-  - Forests for balanced resources
-  - Avoid dry forests
-
-### Combat Strategy
-- Best times to attack:
-  - When opponents are gathering (2x damage)
-  - When opponents are resting (4x damage)
-  - During day (better success rate)
-- Defensive considerations:
-  - Hiding reduces resource gain but provides safety
-  - Moving regularly prevents position reveal (occurs after 3 static turns)
-
-### Sponsor Management
-- High hype increases gift probability
-- Gifts can provide:
-  - Food (3 units)
-  - Water (3 units)
-  - Medicine (3 health)
-  - Weapons (random dangerous weapon)
-- Aggressive play maintains high hype
-- Passive play reduces sponsor interest
-
-### Night Strategy
-- Important choices:
-  - Rest to maintain energy/mental
-  - Risk activities with 30% reduced success
-- Random events more common at night
-  - Half the map becomes dangerous
-  - Affects areas with lower average hype
-
-### Optimal Patterns
-1. Maintain resource buffer
-2. Rest during night when energy is low
-3. Balance aggressive play for hype with survival needs
-4. Stay mobile to avoid position reveal
-5. Use terrain advantages for resource gathering
-6. Monitor opponent patterns for optimal attack timing
+### Disasters
+- Every evening (at sunset), one edge of the arena, 1 cell wide, is chosen for the night's disaster. Edges where tributes have a lower average hype are more likely. An edge that holds every remaining tribute is never chosen
+- The choice is announced to everyone, and the night's map shows the deadly cells with 🔥
+- During the night's action phase, tributes still in the zone do not act: each runs one cell in a random direction. Those still in the zone die; those who got out still die 20% of the time
+- If every remaining tribute is in the zone when it strikes, the disaster is called off

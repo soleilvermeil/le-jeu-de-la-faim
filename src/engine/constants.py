@@ -7,6 +7,14 @@ MAX_THIRST = 3
 MAX_HYPE = 100
 
 # Map and game
+# Movement actions and the (dx, dy) step they make. Positive y is north and
+# positive x is east.
+DIRECTIONS = {
+    "go north": (0, 1),
+    "go south": (0, -1),
+    "go east": (1, 0),
+    "go west": (-1, 0),
+}
 TERRAIN_RADIUS = 2
 NIGHT_PROBABILITY_FACTOR = 0.7
 
@@ -71,7 +79,7 @@ TIPS = [
     "Resources are harder to find at night...",
     "Attacking players is harder at night, but being attacked is also less likely...",
     "Not sleeping at night is tiring...",
-    "Medecine is the only way to recover health...",
+    "Medicine is the only way to recover health...",
     "Sponsors like action and love violence...",
     "You are vulnerable when you gather resources, and even more when you rest...",
     "Maybe you could find some resources while hiding...",

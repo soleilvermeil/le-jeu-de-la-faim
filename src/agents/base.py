@@ -3,6 +3,10 @@ from typing import List
 
 class BaseAgent:
 
+    # Whether the agent reads the game's messages to decide. If any agent
+    # does, the game cannot run headless (which skips building messages).
+    needs_messages: bool = False
+
     def __init__(self, name: str):
         self.name = name
         self.current_state = None

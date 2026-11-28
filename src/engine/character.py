@@ -92,6 +92,63 @@ class Character:
         return result[:-1]
 
 
+    def turns_left_without(self, need: Literal["water", "food"]) -> int:
+        """
+        Number of turns (half-days) the character can still get through
+        without finding any more of `need`, counting what is in the bag. When
+        this reaches 0, the character dies at the end of the current turn
+        unless they find some. Mirrors the rules in `evolve`.
+        """
+        in_bag = self.bag.water if need == "water" else self.bag.food
+        meter = self.thirst if need == "water" else self.hunger
+        maximum = MAX_THIRST if need == "water" else MAX_HUNGER
+        return in_bag + maximum if in_bag > 0 else meter
+
+
+    def nights_left_without_sleep(self) -> int:
+        """
+        Number of nights the character can still skip resting before the lack
+        of sleep kills them. Mirrors the rules in `evolve`.
+        """
+        return self.energy + self.mental
+
+
+    def status(self) -> str:
+        """
+        Returns the status panel shown to the player before each decision:
+        their vitals, how long they can last, their bag and their sponsors.
+        """
+        def bar(label: str, value: int, max_value: int) -> str:
+            return progress_bar(label=f"{label:<8}", value=value, max_value=max_value, end="")
+
+        def lasting(turns: int, need: str) -> str:
+            if turns == 0:
+                return f"⚠️ you die at the end of this turn without {need}"
+            if turns == 1:
+                return f"⚠️ 1 more turn without {need}"
+            return f"{turns} more turns without {need}"
+
+        water_left = self.turns_left_without("water")
+        food_left = self.turns_left_without("food")
+        nights_left = self.nights_left_without_sleep()
+        weapon = self.get_best_weapon()
+        gift_chance = self.hype / MAX_HYPE
+
+        lines = [
+            f"❤️  {bar('Health', self.health, MAX_HEALTH)}",
+            f"💧 {bar('Thirst', self.thirst, MAX_THIRST)}  {self.bag.water} water in bag · {lasting(water_left, 'water')}",
+            f"🍒 {bar('Hunger', self.hunger, MAX_HUNGER)}  {self.bag.food} food in bag · {lasting(food_left, 'food')}",
+            f"🛌 {bar('Energy', self.energy, MAX_ENERGY)}  " + (
+                "⚠️ rest tonight or you die" if nights_left == 0 else
+                f"can skip {nights_left} more night{'s' if nights_left > 1 else ''} of rest"
+            ),
+            f"🧠 {bar('Mind', self.mental, MAX_MENTAL)}",
+            f"🎉 {bar('Hype', self.hype, MAX_HYPE)}  {gift_chance:.0%} chance of a sponsor gift this turn",
+            f"🔪 Weapon: {weapon.name} ({weapon.damage} damage)",
+        ]
+        return "\n".join(lines)
+
+
     def move(self, direction: Literal["stay", "go north", "go south", "go west", "go east"], silent: bool = False) -> None:
 
         # Move accordingly
@@ -112,7 +169,7 @@ class Character:
             biome = self.__game.map_.cells[(x, y)].name.replace("|", " ")
             icon = self.__game.map_.cells[(x, y)].icon
             self.__game.save_message(
-                "🚶{icon} {character} moved from {coords1} to {coords2}, and is now {biome}",
+                "🚶{icon} {character} moved from ({coords1}) to ({coords2}), and is now {biome}",
                 fmt={
                     "icon": icon,
                     "character": self.name,
@@ -124,7 +181,7 @@ class Character:
             )
         else:
             self.__game.save_message(
-                "🚶❎ {character} decided to stay at {coords1}",
+                "🚶❎ {character} decided to stay ({coords1})",
                 fmt={"character": self.name, "coords1": coords(self.position)},
                 channel="debug",
             )
@@ -486,7 +543,7 @@ class Character:
             if self.bag.food == 0 and self.hunger < MAX_HUNGER:
                 potential_gift.append("food")
             if self.health < MAX_HEALTH:
-                potential_gift.append("medecine")
+                potential_gift.append("medicine")
             if len(self.bag.weapons) == 0:
                 potential_gift.append("weapon")
 
@@ -505,11 +562,11 @@ class Character:
                     self.bag.food += delta_food
                     self.__game.save_message("🎁🍒 You received some food from an unknown sponsor", channel=self.name)
                     self.__game.save_message("🎁🍒 {character} received {food} food from an unknown sponsor".format(character=self.name, food=delta_food), channel="debug")
-                if gift == "medecine":
+                if gift == "medicine":
                     delta_health = GIFT_HEALTH
                     self.health = min(self.health + delta_health, MAX_HEALTH)
-                    self.__game.save_message("🎁💊 You received some medecine from an unknown sponsor", channel=self.name)
-                    self.__game.save_message("🎁💊 {character}'s health was restored by {health} thanks to medecine sent by the unknown sponsor".format(character=self.name, health=delta_health), channel="debug")
+                    self.__game.save_message("🎁💊 You received some medicine from an unknown sponsor", channel=self.name)
+                    self.__game.save_message("🎁💊 {character}'s health was restored by {health} thanks to medicine sent by the unknown sponsor".format(character=self.name, health=delta_health), channel="debug")
                 if gift == "weapon":
                     weapon_tuple: tuple = random.choice(WEAPONS)
                     weapon: Weapon = Weapon(name=weapon_tuple[0], damage=weapon_tuple[1])
@@ -531,8 +588,9 @@ class Character:
                 self.__game.save_message("🎁❌ The drone sending your gift crashed in a tree and has been destroyed", channel=self.name)
                 self.__game.save_message("🎁❌ The gift for {character} could not be delivered".format(character=self.name), channel="debug")
 
-            # Lower the hype
-            self.hype = MAX_HYPE // 2
+            # Lower the hype. Halving it (rather than setting it to a fixed
+            # value) makes sure that a gift never raises it.
+            self.hype //= 2
 
         # If the character is the last one alive, skip the evolution to avoid
         # having no winner at all. TODO: this is a temporary fix, because the
@@ -546,7 +604,7 @@ class Character:
         if self.bag.water >= 1:
             self.bag.water -= 1
             self.thirst = MAX_THIRST
-            self.__game.save_message("💧✅ You drinked some water", channel=self.name)
+            self.__game.save_message("💧✅ You drank some water", channel=self.name)
             self.__game.save_message("💧✅ {character} drinks water ({water} left)".format(character=self.name, water=self.bag.water), channel="debug")
         elif self.thirst > MAX_THIRST // 2:
             self.thirst -= 1
@@ -558,8 +616,8 @@ class Character:
             self.__game.save_message("💧❌ {character} is thirsty and might die in {turns} turns".format(character=self.name, turns=self.thirst+1), channel="debug")
         elif self.thirst == 1:
             self.thirst -= 1
-            self.__game.save_message("💧❌ You are deshydrated and will die next turn if you don't manage to find water", channel=self.name)
-            self.__game.save_message("💧❌ {character} is deshydrated and might die next turn".format(character=self.name), channel="debug")
+            self.__game.save_message("💧❌ You are dehydrated and will die next turn if you don't manage to find water", channel=self.name)
+            self.__game.save_message("💧❌ {character} is dehydrated and might die next turn".format(character=self.name), channel="debug")
         else:
             self.alive = False
             self.statistics["cause_of_death"] = "thirst"
@@ -638,8 +696,8 @@ class Character:
             p_2 = self.statistics["position_history"][-2]
             p_3 = self.statistics["position_history"][-3]
             if p_1 == p_2 == p_3:
-                self.__game.save_message("👀👀 {character} has been spotted at {coords}".format(character=self.name, coords=coords(p_1)), channel="public")
-                self.__game.save_message("👀👀 {character} has been spotted at {coords}".format(character=self.name, coords=coords(p_1)), channel="debug")
+                self.__game.save_message("👀👀 {character} has been spotted ({coords})".format(character=self.name, coords=coords(p_1)), channel="public")
+                self.__game.save_message("👀👀 {character} has been spotted ({coords})".format(character=self.name, coords=coords(p_1)), channel="debug")
 
         # If a character has no health, they die (this should not happen)
         if self.health == 0 and self.alive:

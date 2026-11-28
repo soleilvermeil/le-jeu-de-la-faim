@@ -1,10 +1,11 @@
 import os
-import re
 from .base import BaseAgent
 from ..shared import utils
 
 
 class CMDAgent(BaseAgent):
+
+    needs_messages = True
 
     def __init__(self, name: str):
 
@@ -19,8 +20,7 @@ class CMDAgent(BaseAgent):
         """
 
         # Get the possible actions
-        full_message = super().messages2str(self.current_state["characters"][self.name]["messages"])
-        possible_actions = re.findall(r"\((.*?)\)", full_message)[-1].split(", ")
+        possible_actions = self.current_state["characters"][self.name]["available_actions"]
 
         # Clear the console
         os.system("cls" if os.name == "nt" else "clear")
@@ -28,16 +28,39 @@ class CMDAgent(BaseAgent):
         # Print to console the private message
         print(super().messages2str(self.current_state["characters"][self.name]["messages"]))
 
-        # Ask the user to input an action
-        action = utils.smart_input(
-            prompt=f"Your action ({', '.join(possible_actions)}): ",
-            validator=lambda x: x in possible_actions,
-            error_message="Invalid action. Please try again.",
+        # Ask the user to input an action, by number or by name
+        answer = utils.smart_input(
+            prompt=f"\nYour choice (1-{len(possible_actions)}, or type the action): ",
+            validator=lambda x: self.__parse_action(x, possible_actions) is not None,
+            error_message="Invalid choice. Type a number from the list, or the beginning of an action (e.g. 'g' for gather, 'n' for go north).",
             default=None,
         )
 
         # Return
-        return action
+        return self.__parse_action(answer, possible_actions)
+
+
+    @staticmethod
+    def __parse_action(answer: str, possible_actions: list[str]) -> str | None:
+        """
+        Turns what the user typed into an action: a number from the list, the
+        full action, or an unambiguous start of it (the "go " of movements can
+        be left out, so "n" means "go north"). Returns None if it matches
+        nothing or several actions.
+        """
+        answer = answer.strip().lower()
+        if not answer:
+            return None
+        if answer.isdigit():
+            index = int(answer) - 1
+            return possible_actions[index] if 0 <= index < len(possible_actions) else None
+        if answer in possible_actions:
+            return answer
+        matches = [
+            action for action in possible_actions
+            if action.startswith(answer) or action.removeprefix("go ").startswith(answer)
+        ]
+        return matches[0] if len(matches) == 1 else None
 
 
     def inform_death(self) -> None:

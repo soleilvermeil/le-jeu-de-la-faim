@@ -33,13 +33,13 @@ class RandomAgent(BaseAgent):
         # Critical behaviour if hungry or thirsty
         hunger = self.current_state["characters"][self.name]["state"]["hunger"]
         thirst = self.current_state["characters"][self.name]["state"]["thirst"]
-        if random_bool(1 - ((hunger - 1) // constants.MAX_HUNGER)) or random_bool(1 - ((thirst - 1) // constants.MAX_THIRST)):
+        if random_bool(1 - (hunger - 1) / constants.MAX_HUNGER) or random_bool(1 - (thirst - 1) / constants.MAX_THIRST):
             return "gather"
 
         # Critical behaviour if sleepy
         energy = self.current_state["characters"][self.name]["state"]["energy"]
         mental = self.current_state["characters"][self.name]["state"]["mental"]
-        if self.current_state["game"]["state"]["time"] == "night" and random_bool(1 - ((energy - 1) // constants.MAX_ENERGY)):
+        if self.current_state["game"]["state"]["time"] == "night" and random_bool(1 - (energy - 1) / constants.MAX_ENERGY):
             return "rest"
 
         # If at least one opponent spotted, hunt or hide

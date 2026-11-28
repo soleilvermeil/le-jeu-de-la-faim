@@ -33,6 +33,11 @@ class Game:
         self.phase: Literal["move", "act"] = "move"
         self.__headless = headless
 
+        # The edge of the arena where tonight's disaster will strike. It is
+        # chosen and announced at sunset, so tributes can leave it during the
+        # night's movement phase.
+        self.hazard_region: Literal["north", "south", "east", "west"] | None = None
+
         # Fill the game field for every character
         for character in self.__characters:
             character.set_game(self)
@@ -134,35 +139,21 @@ class Game:
                 )
                 continue
 
-            # If the day is 0, ask the character to choose between running
-            # towards the cornucopia or running away from it
-            if self.day == 0:
-                self.save_message(
-                    "{character}, do you want to risk going to the cornucopia, or to play it safe by running away from it? (run towards, run away)",
-                    fmt={"character": character.name},
-                    channel=character.name,
-                    emphasis=True,
-                )
-            elif self.phase == "move":
-                if not self.__headless:  # NOTE: Drawing the map is actually quite slow
-                    map_ = self.map_.draw(discovered_cells=character.visited_cells, current_position=character.position)
-                else:
-                    map_ = ""
-                self.save_message(
-                    "{character}, you are currently at {coords}\n{map}\nWhere do you want to go? (go north, go south, go east, go west, stay)",
-                    fmt={"character": character.name, "coords": coords(character.position), "map": map_},
-                    channel=character.name,
-                    emphasis=True)
-            elif self.phase == "act":
-                food = character.bag.food if character.bag.food > 0 else "no"
-                water = character.bag.water if character.bag.water > 0 else "no"
-                weapon = character.get_best_weapon() if len(character.bag.weapons) > 0 else Weapon(name="no weapon", damage=1)
-                self.save_message(
-                    "{character}, you have currently {food} food, {water} water, and are wielding {weapon}. What do you want to do? (hunt, gather, rest, hide)",
-                    fmt={"character": character.name, "food": food, "water": water, "weapon": weapon.name},
-                    channel=character.name,
-                    emphasis=True,
-                )
+            # Prompts are only built for players who read them. The map in
+            # particular is slow to draw.
+            if self.__headless:
+                continue
+
+            # Ask the character for their next decision, with everything they
+            # need to know to make it
+            prompt = self.__build_prompt(character, self.__get_options(character))
+            self.save_message(
+                # The prompt is already final: escape braces so that
+                # `save_message` does not try to format it again
+                prompt.replace("{", "{{").replace("}", "}}"),
+                channel=character.name,
+                emphasis=True,
+            )
 
         # Build state
         state = {
@@ -181,7 +172,8 @@ class Game:
                 c.name: {
                     "name": c.name,
                     "state": c.get_state(),
-                    "messages": self.private_messages[c.name]
+                    "messages": self.private_messages[c.name],
+                    "available_actions": [action for action, _ in self.__get_options(c)] if c.alive else [],
                 } for c in self.__characters
             },
             "debug": {
@@ -197,6 +189,95 @@ class Game:
 
         # Return state
         return state
+
+
+    def __get_options(self, character: Character) -> list[tuple[str, str]]:
+        """
+        Returns the actions the character can choose right now, each with a
+        short description of what it does.
+        """
+        if self.day == 0:
+            return [
+                ("run towards", "grab a good weapon (3-5 damage), but many tributes die in the bloodbath"),
+                ("run away", "flee into the arena; you may get hurt on the way, and you start unarmed"),
+            ]
+
+        if self.phase == "move":
+            options = []
+            for action, (dx, dy) in DIRECTIONS.items():
+                destination = (character.position[0] + dx, character.position[1] + dy)
+                if destination not in self.map_.cells:
+                    continue  # Edge of the arena
+                if destination in character.visited_cells:
+                    description = self.map_.cells[destination].name.split("|")[1]
+                else:
+                    description = "unexplored"
+                if self.hazard_region is not None and destination in self.__get_cells_in_region(self.hazard_region, width=EVENT_REGION_WIDTH):
+                    description += " · 🔥 DEADLY TONIGHT"
+                options.append((action, description))
+            here = "stay where you are"
+            if self.hazard_region is not None and character.position in self.__get_cells_in_region(self.hazard_region, width=EVENT_REGION_WIDTH):
+                here += " · 🔥 DEADLY TONIGHT"
+            options.append(("stay", here))
+            return options
+
+        night = self.time == "night"
+        hunt_chance = HUNT_SUCCESS_PROBABILITY * (NIGHT_PROBABILITY_FACTOR if night else 1)
+        gather_chance = RESOURCE_GATHER_PROBA_WHILE_GATHERING * (NIGHT_PROBABILITY_FACTOR if night else 1)
+        return [
+            ("hunt", f"attack someone in your cell ({hunt_chance:.0%} to hit if you find them); sponsors love it (+{HYPE_WHEN_ATTACKING} hype per hit)"),
+            ("gather", f"look for food, water or weapons ({gather_chance:.0%} success); you take 2x damage if attacked"),
+            ("rest", f"regain 1 energy; you take 4x damage if attacked; sponsors dislike it ({HYPE_WHEN_RESTING} hype)"),
+            ("hide", f"nobody can attack you, but you rarely find anything; sponsors hate it ({HYPE_WHEN_HIDING} hype)"),
+        ]
+
+
+    def __build_prompt(self, character: Character, options: list[tuple[str, str]]) -> str:
+        """
+        Builds the message asking the character for their next decision.
+        """
+        if self.day == 0:
+            lines = [
+                f"🌽 The Games are about to begin, {character.name}.",
+                "",
+                character.status(),
+                "",
+                "What do you do when the gong sounds?",
+            ]
+        else:
+            icon = "🌞" if self.time == "day" else "🌙"
+            when = f"{icon} {self.time.capitalize()} {self.day}"
+            cell = self.map_.cells[character.position]
+            lines = [
+                f"{when} · {character.name}, you are {cell.name.replace('|', ' ')} ({coords(character.position)})",
+                "",
+                character.status(),
+            ]
+
+            if self.hazard_region is not None:
+                lines += ["", f"🔥 Warning: the {self.hazard_region} edge of the arena will be deadly tonight."]
+                if character.position in self.__get_cells_in_region(self.hazard_region, width=EVENT_REGION_WIDTH):
+                    lines.append("🔥 You are inside it! " + ("Move out now." if self.phase == "move" else "You will have to run for your life."))
+
+            if self.phase == "move":
+                danger_cells = self.__get_cells_in_region(self.hazard_region, width=EVENT_REGION_WIDTH) if self.hazard_region else []
+                lines += [
+                    "",
+                    self.map_.draw(discovered_cells=character.visited_cells, current_position=character.position, danger_cells=danger_cells),
+                    ">< you   ❓ unexplored" + ("   🔥 deadly tonight" if danger_cells else ""),
+                    "Disasters strike one edge of the arena each night, usually where tributes have the least hype.",
+                    "",
+                    "Where do you want to go?",
+                ]
+            else:
+                if character.current_spotted_characters:
+                    lines += ["", f"👀 You spotted {character.current_spotted_characters} tribute(s) here when you arrived."]
+                lines += ["", "What do you want to do?"]
+
+        width = max(len(action) for action, _ in options)
+        for i, (action, description) in enumerate(options, start=1):
+            lines.append(f"  {i}. {action:<{width}}  {description}")
+        return "\n".join(lines)
 
 
     def set_action(self, name: str, action: str):
@@ -238,18 +319,24 @@ class Game:
             # Show time
             self.__show_time_and_day()
 
-            if self.time == "night" and random_bool(EVENT_PROBABILITY):
+            # The hazard announced at sunset does not strike if every tribute
+            # left stands in it, as it could leave the Games without a winner
+            if self.hazard_region is not None:
+                characters_in_hazard_region = self.__get_characters_in_region(region=self.hazard_region, width=EVENT_REGION_WIDTH)
+                if len(characters_in_hazard_region) == len(self.get_alive_characters(as_list=True)):
+                    self.save_message("🔥❎ Every tribute is in the deadly zone: the Gamemakers held back", channel="debug")
+                    self.hazard_region = None
 
-                # Resolve hazard
-                hazard_region = self.__get_lowest_hype_region(width=EVENT_REGION_WIDTH)
+            if self.time == "night" and self.hazard_region is not None:
 
-                if hazard_region is not None:
-                    characters_in_hazard_region = self.__get_characters_in_region(region=hazard_region, width=EVENT_REGION_WIDTH)
-                    characters_outside_hazard_region = [c for c in self.get_alive_characters() if c not in characters_in_hazard_region]
-                    self.__resolve_actions(characters_subset=characters_outside_hazard_region)
-                    self.__resolve_hazard(hazard_region=hazard_region)
-                else:
-                    self.__resolve_actions()
+                # Resolve the hazard announced at sunset. Tributes still in
+                # the region have to run instead of acting.
+                hazard_region = self.hazard_region
+                self.hazard_region = None
+                characters_in_hazard_region = self.__get_characters_in_region(region=hazard_region, width=EVENT_REGION_WIDTH)
+                characters_outside_hazard_region = [c for c in self.get_alive_characters() if c not in characters_in_hazard_region]
+                self.__resolve_actions(characters_subset=characters_outside_hazard_region)
+                self.__resolve_hazard(hazard_region=hazard_region)
 
             else:
 
@@ -329,24 +416,25 @@ class Game:
                 victim = random.choice(potential_victims)
                 victim.alive = False
                 victim.statistics["cause_of_death"] = "killed"
+                character.statistics["kills"] += 1
                 self.save_message(
-                    "🔪💀 You managed to slain {attacked}",
+                    "🔪💀 You managed to slay {attacked}",
                     fmt={"attacked": victim.name},
                     channel=character.name,
                 )
                 self.save_message(
-                    "🔪💀 You have been slained by {attacker}",
+                    "🔪💀 You have been slain by {attacker}",
                     fmt={"attacker": character.name},
                     channel=victim.name,
                 )
                 self.save_message(
-                    "🔪💀 {attacker} slained {attacked}",
+                    "🔪💀 {attacker} slew {attacked}",
                     fmt={"attacker": character.name, "attacked": victim.name},
                     channel="public",
                     anti_channels=[character.name, victim.name],
                 )
                 self.save_message(
-                    "🔪💀 {attacker} slained {attacked}",
+                    "🔪💀 {attacker} slew {attacked}",
                     fmt={"attacker": character.name, "attacked": victim.name},
                     channel="debug",
                 )
@@ -384,17 +472,17 @@ class Game:
             if not character.alive:
                 continue
             self.save_message(
-                "💨🌳 You fled far into the forest",
+                "💨🌳 You fled into the arena",
                 channel=character.name,
             )
             self.save_message(
-                "💨🌳 {character} fled far into the forest",
+                "💨🌳 {character} fled into the arena",
                 fmt={"character": character.name},
                 channel="public",
                 anti_channels=[character.name],
             )
             self.save_message(
-                "💨🌳 {character} fled far into the forest",
+                "💨🌳 {character} fled into the arena",
                 fmt={"character": character.name},
                 channel="debug",
             )
@@ -429,7 +517,7 @@ class Game:
                     channel=character.name,
                 )
                 self.save_message(
-                    "👀👀 {character} spoted {characters} nearby",
+                    "👀👀 {character} spotted {characters} nearby",
                     fmt={"characters": smart_join([p.name for p in static_characters_in_same_cell], sep=", ", last_sep=" and "), "character": character.name},
                     channel="debug",
                 )
@@ -691,9 +779,9 @@ class Game:
         characters_in_hazard_region = self.__get_characters_in_region(region=hazard_region, width=EVENT_REGION_WIDTH)
 
         for character in characters_in_hazard_region:
-            self.save_message("🔥🔥 A deadly event is occuring", channel=character.name)
+            self.save_message("🔥🔥 A deadly event is occurring", channel=character.name)
         self.save_message(
-            "🔥🔥 Deadly zone is occuring {hazard_region}",
+            "🔥🔥 Deadly zone is occurring {hazard_region}",
             fmt={"hazard_region": hazard_region},
             channel="debug",
         )
@@ -856,6 +944,19 @@ class Game:
                     self.save_message(
                         "⚔️⚔️ {number} tributes remain standing",
                         fmt={"number": len(self.get_alive_characters(as_list=True))},
+                        channel=channel,
+                        emphasis=True,
+                    )
+
+            # Choose where tonight's disaster will strike, and warn everybody
+            # so they can get away from it during the night's movement
+            if len(self.get_alive_characters(as_list=True)) > 1 and random_bool(EVENT_PROBABILITY):
+                self.hazard_region = self.__get_lowest_hype_region(width=EVENT_REGION_WIDTH)
+            if self.hazard_region is not None:
+                for channel in ["public", "debug"] + [c.name for c in self.get_alive_characters()]:
+                    self.save_message(
+                        "🔥⚠️ The Gamemakers have announced that the {region} edge of the arena will be deadly tonight",
+                        fmt={"region": self.hazard_region},
                         channel=channel,
                         emphasis=True,
                     )
