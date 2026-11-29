@@ -29,6 +29,12 @@ class Character:
         # Directions ("go north"...) in which this character heard someone at
         # the start of the movement phase
         self.heard: list[str] = []
+        # Alliances: the current ally, the tribute who offered an alliance
+        # (and may be accepted during the next action phase), and the target
+        # of this turn's social action ("ally <name>" or "accept <name>")
+        self.ally: str | None = None
+        self.alliance_offer_from: str | None = None
+        self.social_target: str | None = None
         self.bag: Bag = Bag()
         self.alive: bool = True
         self.statistics: dict = {
@@ -36,6 +42,13 @@ class Character:
             "gifts_received": 0,
             "position_history": [self.position],
             "cause_of_death": "",
+            "killed_by": "",             # Name of the killer, if killed
+            "killed_with": "",           # Their weapon
+            "death_action": "",          # What the character was doing
+            "death_day": None,
+            "death_time": "",
+            "place": None,               # Final rank, 1 for the winner
+            "timeline": [],              # (day, time, text) key moments
         }
         self.__game: "Game" = None
         self.visited_cells: list[tuple[int]] = [(0, 0)]
@@ -79,6 +92,8 @@ class Character:
             "stats_kills": self.statistics["kills"],
             "stats_gifts_received": self.statistics["gifts_received"],
             "stats_cause_of_death": self.statistics["cause_of_death"],
+            "ally": self.ally or "",
+            "alliance_offer_from": self.alliance_offer_from or "",
         }
 
 
@@ -210,13 +225,32 @@ class Character:
                 )
 
 
+    def log(self, text: str) -> None:
+        """
+        Adds a key moment to the character's timeline, shown in their
+        end-of-game summary.
+        """
+        self.statistics["timeline"].append((self.__game.day, self.__game.time, text))
+
+
     def act(self, action: str) -> None:
 
         # Check if the character's action is valid, and print a message to the
         # character's channel if it is
         # A hunt can name its target: "hunt <name>"
         self.hunt_target = None
-        if action.startswith("hunt "):
+        self.social_target = None
+        if action.startswith("ally "):
+            self.social_target = action.removeprefix("ally ")
+            action = "ally"
+            self.__game.save_message("🤝🤝 You decided to offer {target} an alliance...", fmt={"target": self.social_target}, channel=self.name, emphasis=True)
+            self.__game.save_message("🤝🤝 {character} decided to offer {target} an alliance...", fmt={"character": self.name, "target": self.social_target}, channel="debug")
+        elif action.startswith("accept "):
+            self.social_target = action.removeprefix("accept ")
+            action = "accept"
+            self.__game.save_message("🤝✅ You decided to accept {target}'s alliance...", fmt={"target": self.social_target}, channel=self.name, emphasis=True)
+            self.__game.save_message("🤝✅ {character} decided to accept {target}'s alliance...", fmt={"character": self.name, "target": self.social_target}, channel="debug")
+        elif action.startswith("hunt "):
             self.hunt_target = action.removeprefix("hunt ")
             action = "hunt"
             self.__game.save_message("🔪🎯 You decided to hunt {target}...", fmt={"target": self.hunt_target}, channel=self.name, emphasis=True)
@@ -327,14 +361,14 @@ class Character:
         # Transfer the resources
         self.bag.steal(dead_character.bag)
 
-    def __be_attacked(self, other: "Character") -> None:
+    def __be_attacked(self, other: "Character", multiplier: int = 1) -> None:
         """
         Inflict damage to the character when they are attacked by another
         character. NOTE: This method should only be called by the `attack`
         method.
         """
-        damage = other.get_best_weapon().damage
-        if self.__current_action == "hunt":
+        damage = other.get_best_weapon().damage * multiplier
+        if self.__current_action in ["hunt", "ally", "accept"]:
             damage *= 1
         elif self.__current_action == "gather":
             damage *= 2
@@ -345,6 +379,7 @@ class Character:
         else:
             raise ValueError(f"Characters should not be able to be attacked while doing '{self.__current_action}'")
         self.health = max(self.health - damage, 0)
+        self.log(f"{other.name} hit you with {other.get_best_weapon().name} for {damage} damage, while you were doing '{self.__current_action}'")
         self.__game.save_message(
             "🔪🤕 {attacking_character} inflicted you {damage} damage ({current_health}/{max_health} HP left)",
             fmt={"attacking_character": other.name, "damage": damage, "current_health": self.health, "max_health": MAX_HEALTH},
@@ -365,6 +400,9 @@ class Character:
         if self.health <= 0:
             self.alive = False
             self.statistics["cause_of_death"] = "killed"
+            self.statistics["killed_by"] = other.name
+            self.statistics["killed_with"] = other.get_best_weapon().name
+            self.statistics["death_action"] = self.__current_action
             self.__game.save_message("💀🔪 You have been killed", channel=self.name)
             self.__game.save_message("💀🔪 You killed {attacked_character}".format(attacked_character=self.name), channel=other.name)
             self.__game.save_message("💀🔪 {attacked_character} has been killed".format(attacked_character=self.name), channel="public", anti_channels=[self.name, other.name])
@@ -376,9 +414,10 @@ class Character:
         else:
             self.change_hype(HYPE_WHEN_ATTACKED)
 
-    def attack(self, other: "Character") -> None:
+    def attack(self, other: "Character", multiplier: int = 1) -> None:
         """
-        Attack another character.
+        Attack another character. `multiplier` multiplies the damage on top
+        of the usual multipliers (used for betrayals).
         """
         # Print the attack messages to the corresponding channels
         self.__game.save_message(
@@ -398,7 +437,7 @@ class Character:
         )
 
         # Call the `__be_attacked` method of the other character
-        other.__be_attacked(self)
+        other.__be_attacked(self, multiplier=multiplier)
 
         # Gain some hype for attacking
         hype_gain = HYPE_WHEN_ATTACKING
@@ -408,6 +447,7 @@ class Character:
 
             # Update statistics
             self.statistics["kills"] += 1
+            self.log(f"You killed {other.name}")
 
             # Get hype for the kill + the other character's hype
             hype_gain += HYPE_WHEN_KILLING + other.hype
@@ -455,6 +495,7 @@ class Character:
                 weapon = Weapon(name=weapon_tuple[0], damage=weapon_tuple[1])
                 self.bag.add_weapon(weapon)
                 self.__game.save_message("🌾🔪 You found {weapon}".format(weapon=weapon.name), channel=self.name)
+                self.log(f"You found {weapon.name} ({weapon.damage} damage)")
                 self.__game.save_message("🌾🔪 {character} found {weapon}".format(character=self.name, weapon=weapon.name), channel="debug")
 
         # If the character failed to gather
@@ -570,6 +611,8 @@ class Character:
             self.bag.add_weapon(Weapon(name=weapon_tuple[0], damage=weapon_tuple[1]))
             content = f"{weapon_tuple[0]} ({weapon_tuple[1]} damage)"
         self.__game.save_message("🎁✅ You received {content} from an unknown sponsor", fmt={"content": content}, channel=self.name)
+        self.log(f"Sponsors sent you {content}")
+        self.__game.log_event("gift", character=self.name, big=big)
         self.__game.save_message("🎁✅ {character} received {content}", fmt={"character": self.name, "content": content}, channel="debug")
 
         # The gift also restores some mental

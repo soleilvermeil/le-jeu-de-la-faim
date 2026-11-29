@@ -70,7 +70,27 @@ class CMDAgent(BaseAgent):
         os.system("cls" if os.name == "nt" else "clear")
 
         # Print to console the private message
-        print(super().messages2str(self.current_state["characters"][self.name]["messages"]))
+        me = self.current_state["characters"][self.name]
+        print(super().messages2str(me["messages"]))
 
-        # Print the death message
-        print(f"\nYou are dead, {self.name}. Shall your name forever be forgotten.")
+        # Print the death message and the summary of the character's Games
+        print(f"\nYou are dead, {self.name}. Shall your name forever be forgotten.\n")
+        if me.get("summary"):
+            print(me["summary"])
+        print("\nThe Games go on without you...")
+
+
+    def inform_game_over(self, game_state: dict) -> None:
+
+        me = game_state["characters"][self.name]
+        alive = game_state["game"]["state"]["alive_characters"]
+
+        # The winner has not seen their last messages yet
+        if me["state"]["alive"]:
+            os.system("cls" if os.name == "nt" else "clear")
+            print(super().messages2str(me["messages"]))
+            print()
+            if me.get("summary"):
+                print(me["summary"])
+        else:
+            print(f"\n🏆 {', '.join(alive) or 'Nobody'} won the Games.")

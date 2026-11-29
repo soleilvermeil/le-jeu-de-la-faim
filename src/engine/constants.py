@@ -69,6 +69,13 @@ NATURE_WEAPONS = [
 # only survive with this probability.
 EVENT_PROBABILITY = 1.0
 EVENT_FLEE_PROBABILITY = 0.5
+# If True, an edge closes at the end of every turn (day and night) rather than
+# every night. Games get about 13% shorter, but careful strategies (gathering,
+# hiding) stop being viable, so it is off by default.
+ARENA_CLOSES_EVERY_TURN = False
+# Once only the Cornucopia is left open, a gas costs every tribute this much
+# health at the end of each turn
+SUDDEN_DEATH_DAMAGE = 3
 
 # Hype
 HYPE_WHEN_KILLING = 30   # in previous version : 30
@@ -78,6 +85,9 @@ HYPE_WHEN_ATTACKED = 20  # in previous version : 20
 HYPE_WHEN_GATHERING = 0  # in previous version : 0
 HYPE_WHEN_RESTING = -10  # in previous version : -10
 HYPE_WHEN_HIDING = -30   # in previous version : -30
+HYPE_WHEN_BETRAYING = 30  # On top of the usual hype for the attack
+BETRAYAL_DAMAGE_MULTIPLIER = 2
+MAX_ALLIANCE_OFFERS_SHOWN = 2  # Keeps the list of actions short in crowded cells
 HYPE_DECAY_PER_TURN = 5  # Sponsors slowly forget tributes who do nothing
 
 # Sponsor gifts. The chance of a gift each turn is hype / MAX_HYPE. Tributes
@@ -104,6 +114,8 @@ TIPS = [
     "Once you have spotted a tribute, you can hunt them by name...",
     "The arena shrinks every night; sooner or later, everybody meets at the cornucopia...",
     "The more sponsors love you, the bigger their gifts...",
+    "An ally defends you when you are attacked... unless they are the one attacking...",
+    "Every evening, the story of the day tells you who to fear...",
     "Everyone love receiving gifts...",
     "A single morsel of food is enough to fill you up...",
     "A single drop of water is enough to quench your thirst...",

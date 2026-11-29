@@ -17,7 +17,7 @@ pip install -r requirements.txt
 python examples/example_4.py
 ```
 
-You play one tribute against 23 computer-controlled ones. At each prompt, type the number of your choice (or the start of an action, e.g. `g` for gather or `n` for go north). The rules are in [docs/rules.md](docs/rules.md), and the exact numbers in [docs/mechanics.md](docs/mechanics.md).
+You play one tribute against computer-controlled ones: 11 in a quick game, 23 in the full Games. At each prompt, type the number of your choice (or the start of an action, e.g. `g` for gather or `n` for go north). The rules are in [docs/rules.md](docs/rules.md), and the exact numbers in [docs/mechanics.md](docs/mechanics.md).
 
 ## Getting Started:
 

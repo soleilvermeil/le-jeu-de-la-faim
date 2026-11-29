@@ -30,6 +30,15 @@ class RandomAgent(BaseAgent):
             else:
                 return "stay"
 
+        # Sometimes accept or offer an alliance
+        available = self.current_state["characters"][self.name].get("available_actions", [])
+        accepts = [action for action in available if action.startswith("accept ")]
+        offers = [action for action in available if action.startswith("ally ")]
+        if accepts and random_bool(0.5):
+            return accepts[0]
+        if offers and random_bool(0.1):
+            return random.choice(offers)
+
         # Critical behaviour if hungry or thirsty
         hunger = self.current_state["characters"][self.name]["state"]["hunger"]
         thirst = self.current_state["characters"][self.name]["state"]["thirst"]

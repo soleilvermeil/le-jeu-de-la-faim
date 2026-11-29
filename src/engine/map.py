@@ -141,11 +141,13 @@ class Map:
         inner_cell_width: int = 3,
         danger_cells: list[tuple[int, int]] = (),
         closed_cells: list[tuple[int, int]] = (),
+        ally_cells: list[tuple[int, int]] = (),
     ) -> str:
         """
         Draws the map as seen by a character: discovered cells show their
         biome, others a question mark, cells in `danger_cells` a fire and
-        cells in `closed_cells` (no longer part of the arena) a no-entry sign.
+        cells in `closed_cells` (no longer part of the arena) a no-entry sign,
+        and cells in `ally_cells` a handshake.
         The current position is framed by `>` and `<`.
         """
 
@@ -159,7 +161,9 @@ class Map:
         for y in range(TERRAIN_RADIUS, -TERRAIN_RADIUS-1, -1):
             result += v_edge
             for x in range(-TERRAIN_RADIUS, TERRAIN_RADIUS+1):
-                if (x, y) in closed_cells:
+                if (x, y) in ally_cells:
+                    icon = "🤝"
+                elif (x, y) in closed_cells:
                     icon = "🚫"
                 elif (x, y) in danger_cells:
                     icon = "🔥"

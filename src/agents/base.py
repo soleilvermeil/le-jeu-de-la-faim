@@ -71,6 +71,14 @@ class BaseAgent:
         pass
 
 
+    def inform_game_over(self, game_state: dict) -> None:
+        """
+        Inform the agent that the Games are over, with the final state of the
+        game (which includes each character's summary).
+        """
+        pass
+
+
     def is_alive(self) -> bool:
         """
         Simple method to check if the character is alive.

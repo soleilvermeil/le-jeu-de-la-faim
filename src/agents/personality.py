@@ -286,6 +286,13 @@ class PersonalityAgent(BaseAgent):
             )[0]
 
         elif phase == "act":
+
+            # Alliances: trusting tributes accept offers and make some; the
+            # hostile ones may betray their ally once few tributes remain
+            social_action = self.__choose_social_action()
+            if social_action is not None:
+                return social_action
+
             hunt_weight = self.__aggregate_factors([hostility, impulsivity, has_weapon_coef], [needs_resources_coef])
             gather_weight = self.__aggregate_factors([resilience, needs_resources_coef], [impulsivity, is_night_coef])
             rest_weight = self.__aggregate_factors([is_night_coef], [impulsivity]) * 0.5
@@ -296,6 +303,28 @@ class PersonalityAgent(BaseAgent):
             )[0]
 
 
+
+
+    def __choose_social_action(self) -> str | None:
+        """
+        Returns an alliance-related action (accept, offer or betray), or None
+        to act normally.
+        """
+        me = self.current_state["characters"][self.name]
+        available = me.get("available_actions", [])
+        ally = me["state"].get("ally")
+        offer = me["state"].get("alliance_offer_from")
+        alive = len(self.current_state["game"]["state"]["alive_characters"])
+        trust = utils.clamp((1 - self.hostility + self.resilience) / 2, 0, 1)
+
+        if offer and f"accept {offer}" in available and utils.random_bool(trust):
+            return f"accept {offer}"
+        if ally and f"hunt {ally}" in available and alive <= 6 and utils.random_bool(self.hostility * 0.6):
+            return f"hunt {ally}"
+        offers = [action for action in available if action.startswith("ally ")]
+        if offers and utils.random_bool((1 - self.hostility) * 0.4):
+            return random.choice(offers)
+        return None
 
 
     def interrogate(self) -> str:

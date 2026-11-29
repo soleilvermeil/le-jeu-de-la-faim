@@ -181,19 +181,22 @@ def api(
             # Communicate the state of the game to the agent
             agent.give_state_of_game(state)
 
-        # If only a single character is left, exit the loop
-        if len(state["game"]["state"]["alive_characters"]) == 1:
+        # Inform the agents who died since last turn. This comes before the
+        # end-of-game check, so that a tribute dying on the last turn still
+        # learns about it.
+        for agent in agents:
+            if (not state["characters"][agent.name]["state"]["alive"]
+                    and len(state_history) >= 2
+                    and state_history[-2]["characters"][agent.name]["state"]["alive"]):
+                agent.inform_death()
+
+        # If at most a single character is left, exit the loop
+        if len(state["game"]["state"]["alive_characters"]) <= 1:
             break
 
-        # Ask each agent to make a decision
+        # Ask each living agent to make a decision
         for agent in agents:
-
-            # Check if still alive. If dead, do only inform about the death
-            # if it has not been done already. If still alive, ask for a
-            # decision.
             if not state["characters"][agent.name]["state"]["alive"]:
-                if len(state_history) >= 2 and state_history[-2]["characters"][agent.name]["state"]["alive"]:
-                    agent.inform_death()
                 continue
             else:
                 action = agent.interrogate()
@@ -206,6 +209,10 @@ def api(
 
         # Update the game once all agents have made their decisions
         game_.update_game()
+
+    # Tell every agent that the Games are over, with the final state
+    for agent in agents:
+        agent.inform_game_over(state)
 
     # Print the winner
     if verbose:
