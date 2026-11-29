@@ -24,37 +24,39 @@ All values below come from [`src/engine/constants.py`](../src/engine/constants.p
 
 ### Map and Movement
 - The arena is a 5×5 grid with the Cornucopia at the centre (0, 0). North is +y, east is +x
-- Players can move one cell per turn (north, south, east, west) or stay put. Moving against the edge is not offered
-- When you move into a cell, you are told which tributes stayed in it
+- Players can move one cell per turn (north, south, east, west) or stay put. Moves past the edge, or into a closed part of the arena, are not offered
+- At the start of each movement phase, for each neighbouring open cell with at least one tribute in it, there is a 60% chance of hearing them (the direction is given, not who)
+- After everyone has moved, each tribute notices each other tribute in their cell with the cell's visibility probability
 - If you stay in the same cell 3 turns in a row, your position is announced to everyone
-- One of four maps is picked at random. Multipliers apply to the amount of food and water found; visibility is the chance that a hunter notices you:
+- One of four maps is picked at random, and each cell gets one of that map's biomes. A successful gather always gives the biome's yields; visibility is the chance of being noticed by a tribute in the same cell:
 
 | Map | Cell | Food | Water | Visibility | Other |
 | --- | --- | --- | --- | --- | --- |
-| all | Cornucopia 🌽 | ×0.5 | ×0.5 | 100% | weapon chance ×3, always real weapons |
-| forest | Forest 🌳 | ×1 | ×1 | 50% | |
-| forest | Lake 💦 | ×1 | ×3 | 90% | |
-| forest | Rain forest 🌴 | ×1 | ×1.5 | 50% | |
-| forest | Dry forest 🌵 | ×0.5 | ×0.5 | 50% | |
-| jungle | Jungle 🌴 | ×1.5 | ×1.5 | 50% | |
-| jungle | Lush jungle 🌿 | ×3 | ×2 | 50% | |
-| jungle | River 🌊 | ×1 | ×3 | 90% | |
-| ruins | Collapsed building 🏚️ | ×0.2 | ×0.5 | 50% | weapons ×1.5, 50% real |
-| ruins | Ruined store 🏪 | ×1.5 | ×1 | 50% | weapons ×1.5, 50% real |
-| colosseum | Dark corridor 🏰 | ×0.1 | ×0.1 | 30% | |
-| colosseum | Wide room 🏰 | ×0.1 | ×0.1 | 100% | |
+| all | Cornucopia 🌽 | 0 | 0 | 100% | weapon chance ×3, always real weapons |
+| forest | Forest 🌳 | 1 | 1 | 50% | |
+| forest | Lake 💦 | 0 | 3 | 90% | |
+| forest | Rain forest 🌴 | 1 | 2 | 50% | |
+| forest | Dry forest 🌵 | 1 | 0 | 50% | |
+| jungle | Jungle 🌴 | 1 | 1 | 50% | |
+| jungle | Lush jungle 🌿 | 2 | 1 | 50% | |
+| jungle | River 🌊 | 1 | 3 | 90% | |
+| ruins | Collapsed building 🏚️ | 0 | 1 | 50% | weapon chance ×1.5, 50% real |
+| ruins | Ruined store 🏪 | 2 | 1 | 50% | weapon chance ×1.5, 50% real |
+| colosseum | Dark corridor 🏰 | 1 | 0 | 30% | |
+| colosseum | Wide room 🏛️ | 0 | 1 | 100% | |
 
 ### Actions
 1. Hunt: attack a tribute in your cell (see Combat)
-2. Gather: 90% success (63% at night). On success, 20% chance (times the cell's weapon multiplier) of finding a weapon; otherwise 1 to 3 items, split randomly between food and water, then multiplied by the cell's multipliers
+2. Gather: 90% success (63% at night). On success, you get the cell's food and water yields, and a separate 20% chance (times the cell's weapon multiplier) of also finding a weapon
 3. Rest: +1 energy, if nobody attacks you
-4. Hide: you cannot be attacked. 10% chance of finding 1 to 2 items, or a natural weapon
+4. Hide: you cannot be attacked. 10% chance of finding something: a natural weapon (20%, times the weapon multiplier), otherwise 1 food or 1 water among what the cell offers
 
 ### Combat System
-- Each hunter picks a random tribute in their cell who is not hiding and whom they notice (cell visibility). If there is nobody, the hunt finds no one
+- "hunt <name>" goes after a tribute you spotted. It fails only if they hide (or died earlier that turn)
+- "hunt" goes after a random tribute you spotted who is not hiding. If there is none, you search the cell: each tribute who is not hiding can be found with the cell's visibility probability
 - Hits succeed 70% of the time (49% at night)
 - Damage is the attacker's best weapon: bare hands 1, natural weapons (rock, branch…) 2, real weapons 3 to 5
-- Damage is multiplied by the victim's action: ×1 hunting, ×2 gathering, ×4 resting, ×2 running away from the Cornucopia
+- Damage is multiplied by the victim's action: ×1 hunting, ×2 gathering, ×4 resting, ×2 running away or grabbing a bag on the first turn
 - The killer loots the victim's whole bag and takes their hype
 
 ### Hype System
@@ -66,20 +68,25 @@ All values below come from [`src/engine/constants.py`](../src/engine/constants.p
 | Hunting, gathering | 0 |
 | Resting | −10 |
 | Hiding | −30 |
+| Every turn | −5 |
+| Receiving a gift | −30 |
 
 ### Sponsor Gifts
-- At the end of each turn, the chance of a gift is hype / 100
-- The gift is chosen among what you lack: 1 water (if your bag has none and you are thirsty), 1 food (same for hunger), medicine (+5 health, if hurt) or a real weapon (if unarmed). It also restores 1 mind
-- If you lack nothing, the drone crashes and the gift is lost
-- After any gift attempt, your hype is halved
+- At the end of each turn, the chance of a gift is hype / 100 (checked before the −5 of that turn)
+- The gift is what you need most, comparing how close each need is to running out: water, food, medicine, or a real weapon if your best weapon deals less than 3 damage. If you lack nothing, no gift is sent and no hype is spent
+- With 60 hype or more, the gift is big: 3 water or 3 food (instead of 1), +10 health (instead of +3), or the best weapon (instead of a random real one)
+- A gift also restores 1 mind
 
 ### The Bloodbath (first turn)
-- Run towards: you get a real weapon (3 to 5 damage). Then each fighter, in random order, kills another fighter still standing. Roughly a third of all tributes die here
+- Run towards: you get a real weapon (3 to 5 damage). Then each fighter, in random order, kills another fighter still standing. About 2 in 3 fighters die
+- Grab a bag: you get 2 food and 2 water. Half of the grabbers are hit by a random surviving fighter (×2 damage)
 - Run away: 70% of the runners flee cleanly. The others are each hit by a random surviving fighter (×2 damage)
 - Every survivor ends up in a cell next to the Cornucopia
 
-### Disasters
-- Every evening (at sunset), one edge of the arena, 1 cell wide, is chosen for the night's disaster. Edges where tributes have a lower average hype are more likely. An edge that holds every remaining tribute is never chosen
-- The choice is announced to everyone, and the night's map shows the deadly cells with 🔥
-- During the night's action phase, tributes still in the zone do not act: each runs one cell in a random direction. Those still in the zone die; those who got out still die 20% of the time
-- If every remaining tribute is in the zone when it strikes, the disaster is called off
+### The Shrinking Arena
+- Every evening (at sunset), one side of the open arena is chosen to burn that night. Sides where tributes have a lower average hype are more likely; if nobody stands on any side, any side can be chosen. A side that holds every remaining tribute is never chosen
+- The choice is announced to everyone, and the night's map shows the burning cells with 🔥
+- During the night's action phase, tributes still on that side do not act: each runs one cell inwards, and survives 50% of the time
+- The side then closes for good (🚫 on the map): nobody can enter it any more. After 8 nights, only the Cornucopia remains open
+- If every remaining tribute is on the burning side when it strikes, the disaster is called off
+- Computer-controlled tributes always move away from the burning side

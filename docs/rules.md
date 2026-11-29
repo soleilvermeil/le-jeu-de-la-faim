@@ -20,13 +20,16 @@ Every tribute must manage:
 
 ### Movement
 - You can move one cell per turn (north, south, east or west) or stay put
-- Each biome offers different amounts of food and water, and makes it harder or easier to be spotted
-- When you walk into a cell, you see the tributes who stayed there
+- Each biome always gives the same amount of food and water when you gather there. Once you have visited a cell, the movement choices show what it gives (e.g. 🍒1 💧3)
+- Biomes also make it harder or easier to be spotted
+- Before moving, you may hear tributes in the neighbouring cells, which tells you where someone is (but not who)
+- After moving, you may spot the tributes in your cell, and they may spot you
 - Staying in the same cell for 3 turns in a row reveals your position to everyone
 
 ### Actions
 You can choose between:
-- Hunt: attack a tribute in your cell, if you can find one
+- Hunt a tribute you spotted, by name: they only escape if they hide
+- Hunt without a target: attack someone you spotted, or search your cell for someone
 - Gather: search for food, water and weapons, but you are vulnerable while doing it
 - Rest: recover energy, but you are very vulnerable while doing it
 - Hide: nobody can attack you, but you rarely find anything and sponsors hate it
@@ -34,18 +37,22 @@ You can choose between:
 ## Strategic Elements
 
 ### The Cornucopia
-- First choice: run towards the Cornucopia to grab a real weapon, at a high risk of dying, or run away to safety
-- Running away can still get you hurt on the way, and you start unarmed
+- First choice, three options:
+  - Run towards the Cornucopia to fight for a real weapon, at a high risk of dying
+  - Grab a supply bag (some food and water) at its edge, at the risk of getting hurt
+  - Run away, unarmed; you can still get hurt on the way
 
 ### Sponsor System
 - Attacks and kills raise your hype; killing a tribute also takes their hype
 - Resting and especially hiding lower it
-- Each turn, your chance of receiving a gift equals your hype (50 hype = 50%). Gifts are water, food, medicine or a weapon, depending on what you lack. After a gift, your hype is halved
+- Sponsors slowly forget tributes who do nothing: hype drops a little every turn
+- Each turn, your chance of receiving a gift equals your hype (50 hype = 50%). The gift is what you need most (water, food, medicine or a weapon), and it is bigger if your hype is high. A gift costs some hype
 
-### Disasters
-- Every evening, the Gamemakers announce which edge of the arena will be deadly that night. The map shows it with 🔥
+### The Shrinking Arena
+- Every evening, the Gamemakers announce which edge of the arena will burn that night. The map shows it with 🔥
 - They usually pick the edge where tributes have the least hype
-- Leave the zone during the night's movement. Tributes still in it at night cannot act: they run one cell in a random direction, and may not make it
+- Leave it during the night's movement. Tributes still on it at night cannot act: they run inwards, and may not make it
+- Once burnt, that edge is closed for good (🚫 on the map). Night after night, the arena shrinks until only the Cornucopia remains
 
 ### Combat
 - Better weapons deal more damage

@@ -17,9 +17,9 @@ class Map:
 
         cornucopia = Cell(
             "at|the cornucopia",
+            food_yield=0,
+            water_yield=0,
             icon="🌽",
-            food_multiplier=0.5,
-            water_multiplier=0.5,
             weapon_proba_multiplier=3,
             dangerous_weapon_proba=1,
             visibility_proba=1.0,
@@ -30,25 +30,29 @@ class Map:
             cells = [
                 Cell(
                     "in|a forest",
+                    food_yield=1,
+                    water_yield=1,
                     icon="🌳",
                 ),
                 Cell(
                     "at|a lake",
+                    food_yield=0,
+                    water_yield=3,
                     icon="💦",
-                    water_multiplier=3,
                     visibility_proba=0.9,
                 ),
                 Cell(
                     "in|a dense rain forest",
+                    food_yield=1,
+                    water_yield=2,
                     icon="🌴",
-                    water_multiplier=1.5,
                     visibility_proba=0.5,
                 ),
                 Cell(
                     "in|a dry forest",
+                    food_yield=1,
+                    water_yield=0,
                     icon="🌵",
-                    food_multiplier=0.5,
-                    water_multiplier=0.5,
                 ),
             ]
 
@@ -56,22 +60,23 @@ class Map:
             cells = [
                 Cell(
                     "in|a jungle",
+                    food_yield=1,
+                    water_yield=1,
                     icon="🌴",
-                    water_multiplier=1.5,
-                    food_multiplier=1.5,
                     visibility_proba=0.5,
                 ),
                 Cell(
                     "in|a lush jungle",
+                    food_yield=2,
+                    water_yield=1,
                     icon="🌿",
-                    water_multiplier=2,
-                    food_multiplier=3,
                     visibility_proba=0.5,
                 ),
                 Cell(
                     "at|a river",
+                    food_yield=1,
+                    water_yield=3,
                     icon="🌊",
-                    water_multiplier=3,
                     visibility_proba=0.9,
                 ),
             ]
@@ -81,17 +86,17 @@ class Map:
             cells = [
                 Cell(
                     "in|a dark corridor",
+                    food_yield=1,
+                    water_yield=0,
                     icon="🏰",
                     visibility_proba=0.3,
-                    food_multiplier=0.1,
-                    water_multiplier=0.1,
                 ),
                 Cell(
                     "in|a wide room",
-                    icon="🏰",
+                    food_yield=0,
+                    water_yield=1,
+                    icon="🏛️",
                     visibility_proba=1.0,
-                    food_multiplier=0.1,
-                    water_multiplier=0.1,
                 ),
             ]
 
@@ -100,18 +105,18 @@ class Map:
             cells = [
                 Cell(
                     "in|a collapsed building",
+                    food_yield=0,
+                    water_yield=1,
                     icon="🏚️",
-                    food_multiplier=0.2,
-                    water_multiplier=0.5,
                     visibility_proba=0.5,
                     weapon_proba_multiplier=1.5,  # A higher chance of finding weapons due to exposed materials
                     dangerous_weapon_proba=0.5,   # A slight chance of finding a real weapon
                 ),
                 Cell(
                     "in|a ruined store",
+                    food_yield=2,
+                    water_yield=1,
                     icon="🏪",
-                    food_multiplier=1.5,  # Stores might have some supplies left
-                    water_multiplier=1.0,
                     visibility_proba=0.5,  # Sheltered locations decrease visibility
                     weapon_proba_multiplier=1.5,  # Higher chance of finding improvised weapons
                     dangerous_weapon_proba=0.5,  # Slight chance of finding a real weapon
@@ -135,10 +140,12 @@ class Map:
         current_position: tuple[int, int],
         inner_cell_width: int = 3,
         danger_cells: list[tuple[int, int]] = (),
+        closed_cells: list[tuple[int, int]] = (),
     ) -> str:
         """
         Draws the map as seen by a character: discovered cells show their
-        biome, others a question mark, and cells in `danger_cells` a fire.
+        biome, others a question mark, cells in `danger_cells` a fire and
+        cells in `closed_cells` (no longer part of the arena) a no-entry sign.
         The current position is framed by `>` and `<`.
         """
 
@@ -152,7 +159,9 @@ class Map:
         for y in range(TERRAIN_RADIUS, -TERRAIN_RADIUS-1, -1):
             result += v_edge
             for x in range(-TERRAIN_RADIUS, TERRAIN_RADIUS+1):
-                if (x, y) in danger_cells:
+                if (x, y) in closed_cells:
+                    icon = "🚫"
+                elif (x, y) in danger_cells:
                     icon = "🔥"
                 elif (x, y) in discovered_cells:
                     icon = self.cells[(x, y)].icon

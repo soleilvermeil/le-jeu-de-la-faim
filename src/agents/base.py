@@ -1,4 +1,6 @@
+import random
 from typing import List
+from ..engine.constants import DIRECTIONS
 
 
 class BaseAgent:
@@ -6,6 +8,11 @@ class BaseAgent:
     # Whether the agent reads the game's messages to decide. If any agent
     # does, the game cannot run headless (which skips building messages).
     needs_messages: bool = False
+
+    # Whether the game should keep this agent out of cells that burn tonight
+    # (see `avoid_danger`). Players who decide for themselves (humans, LLMs)
+    # are left alone.
+    avoids_danger: bool = True
 
     def __init__(self, name: str):
         self.name = name
@@ -69,3 +76,33 @@ class BaseAgent:
         Simple method to check if the character is alive.
         """
         return self.current_state["characters"][self.name]["state"]["alive"]
+
+
+    def avoid_danger(self, action: str) -> str:
+        """
+        Corrects a movement so that it does not end in a cell that burns
+        tonight, or try to leave the open arena. Other actions are returned
+        unchanged.
+        """
+        game_state = self.current_state["game"]["state"]
+        if game_state["day"] == 0 or game_state["phase"] != "move":
+            return action
+
+        me = self.current_state["characters"][self.name]
+        x, y = me["state"]["x"], me["state"]["y"]
+        danger = {tuple(cell) for cell in game_state["danger_cells"]}
+
+        def destination(move: str) -> tuple[int, int]:
+            dx, dy = DIRECTIONS.get(move, (0, 0))
+            return (x + dx, y + dy)
+
+        safe = [move for move in me["available_actions"] if destination(move) not in danger]
+        if action in safe:
+            return action
+        if not safe:
+            return action
+        # A move that is not possible used to mean staying put: keep that
+        # when staying is safe
+        if action not in me["available_actions"] and "stay" in safe:
+            return "stay"
+        return random.choice(safe)

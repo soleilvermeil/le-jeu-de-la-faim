@@ -23,6 +23,7 @@ LiteralDumper.add_representer(str, str_presenter)
 class Action(str, Enum):
     RUN_TOWARDS = "run towards"
     RUN_AWAY = "run away"
+    GRAB_A_BAG = "grab a bag"
     HUNT = "hunt"
     GATHER = "gather"
     REST = "rest"
@@ -46,6 +47,7 @@ class Response(BaseModel):
 class LLMAgent(BaseAgent):
 
     needs_messages = True
+    avoids_danger = False
 
     def __init__(
         self,
