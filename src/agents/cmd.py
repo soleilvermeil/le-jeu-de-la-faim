@@ -6,6 +6,7 @@ from ..shared import utils
 class CMDAgent(BaseAgent):
 
     needs_messages = True
+    avoids_danger = False
 
     def __init__(self, name: str):
 

@@ -20,7 +20,7 @@ class RandomAgent(BaseAgent):
 
         # Chose first round's action
         if self.current_state["game"]["state"]["day"] == 0:
-            return random.choices(["run towards", "run away"], weights=[1, 1])[0]
+            return random.choice(["run towards", "grab a bag", "run away"])
 
         # Chose movement if phase is "move"
         if self.current_state["game"]["state"]["phase"] == "move":

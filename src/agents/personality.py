@@ -268,9 +268,10 @@ class PersonalityAgent(BaseAgent):
         if day == 0:
             run_towards_weight = self.__aggregate_factors([hostility, impulsivity, resilience], [])
             run_away_weight = self.__aggregate_factors([resilience], [hostility, impulsivity])
+            grab_a_bag_weight = self.__aggregate_factors([resilience, impulsivity], [hostility])
             return random.choices(
-                ["run towards", "run away"],
-                weights=[run_towards_weight, run_away_weight],
+                ["run towards", "grab a bag", "run away"],
+                weights=[run_towards_weight, grab_a_bag_weight, run_away_weight],
             )[0]
 
         elif phase == "move":

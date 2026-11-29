@@ -20,18 +20,26 @@ NIGHT_PROBABILITY_FACTOR = 0.7
 
 # Hunt
 HUNT_SUCCESS_PROBABILITY = 0.7
-FLEE_PROBABILITY = 0.7
+# Chance, for each neighbouring cell with at least one tribute in it, of
+# hearing them at the start of the movement phase
+NOISE_PROBABILITY = 0.6
+
+# Bloodbath (first turn)
+FLEE_PROBABILITY = 0.7         # Runners who get away without being hit
+BAG_GRAB_SAFE_PROBABILITY = 0.5 # Tributes who grab a bag without being hit
+BAG_FOOD = 2
+BAG_WATER = 2
 
 # Gather
+# A successful gather always yields the cell's food and water yields (see
+# `map.py`). Finding a weapon is a separate roll, multiplied by the cell's
+# weapon multiplier.
 RESOURCE_GATHER_PROBA_WHILE_GATHERING = 0.9
-MIN_RESOURCES_WHILE_GATHERING = 1
-MAX_RESOURCES_WHILE_GATHERING = 3
 WEAPON_GATHER_PROBA_WHILE_GATHERING = 0.2
 
 # Hiding
+# A lucky hide yields 1 food or 1 water, among what the cell offers
 RESOURCE_GATHER_PROBA_WHILE_HIDING = 0.1
-MIN_RESOURCES_WHILE_HIDING = 1
-MAX_RESOURCES_WHILE_HIDING = 2
 WEAPON_GATHER_PROBA_WHILE_HIDING = 0.2
 
 # Weapons
@@ -56,10 +64,11 @@ NATURE_WEAPONS = [
     ("a piece of wood", 2),
 ]
 
-# Events
+# Shrinking arena: every night, one side of the open arena closes for good.
+# It is announced at sunset. Tributes still on it at night run inwards, and
+# only survive with this probability.
 EVENT_PROBABILITY = 1.0
-EVENT_REGION_WIDTH = 1
-EVENT_FLEE_PROBABILITY = 0.8
+EVENT_FLEE_PROBABILITY = 0.5
 
 # Hype
 HYPE_WHEN_KILLING = 30   # in previous version : 30
@@ -69,9 +78,16 @@ HYPE_WHEN_ATTACKED = 20  # in previous version : 20
 HYPE_WHEN_GATHERING = 0  # in previous version : 0
 HYPE_WHEN_RESTING = -10  # in previous version : -10
 HYPE_WHEN_HIDING = -30   # in previous version : -30
-GIFT_FOOD = 1
-GIFT_WATER = 1
-GIFT_HEALTH = 5
+HYPE_DECAY_PER_TURN = 5  # Sponsors slowly forget tributes who do nothing
+
+# Sponsor gifts. The chance of a gift each turn is hype / MAX_HYPE. Tributes
+# with at least GIFT_BIG_HYPE hype receive the big version. A gift costs
+# GIFT_HYPE_COST hype.
+GIFT_BIG_HYPE = 60
+GIFT_HYPE_COST = 30
+GIFT_FOOD = (1, 3)    # (small, big)
+GIFT_WATER = (1, 3)
+GIFT_HEALTH = (3, 10)
 
 # Tips
 TIPS = [
@@ -83,6 +99,11 @@ TIPS = [
     "Sponsors like action and love violence...",
     "You are vulnerable when you gather resources, and even more when you rest...",
     "Maybe you could find some resources while hiding...",
+    "Each place always gives the same food and water when you gather there; remember the good ones...",
+    "Listen: you can hear tributes in the neighbouring cells before you move...",
+    "Once you have spotted a tribute, you can hunt them by name...",
+    "The arena shrinks every night; sooner or later, everybody meets at the cornucopia...",
+    "The more sponsors love you, the bigger their gifts...",
     "Everyone love receiving gifts...",
     "A single morsel of food is enough to fill you up...",
     "A single drop of water is enough to quench your thirst...",

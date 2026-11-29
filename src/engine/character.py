@@ -22,6 +22,13 @@ class Character:
         self.__current_action: str = "none"
         self.__rested: bool = False
         self.current_spotted_characters: int = 0
+        # Names of the tributes this character noticed in their cell at the
+        # start of the action phase, and the one they chose to hunt, if any
+        self.spotted: list[str] = []
+        self.hunt_target: str | None = None
+        # Directions ("go north"...) in which this character heard someone at
+        # the start of the movement phase
+        self.heard: list[str] = []
         self.bag: Bag = Bag()
         self.alive: bool = True
         self.statistics: dict = {
@@ -143,7 +150,8 @@ class Character:
                 f"can skip {nights_left} more night{'s' if nights_left > 1 else ''} of rest"
             ),
             f"🧠 {bar('Mind', self.mental, MAX_MENTAL)}",
-            f"🎉 {bar('Hype', self.hype, MAX_HYPE)}  {gift_chance:.0%} chance of a sponsor gift this turn",
+            f"🎉 {bar('Hype', self.hype, MAX_HYPE)}  {gift_chance:.0%} chance of a sponsor gift this turn"
+            + (" (a big one!)" if self.hype >= GIFT_BIG_HYPE else f", big gifts from {GIFT_BIG_HYPE} hype"),
             f"🔪 Weapon: {weapon.name} ({weapon.damage} damage)",
         ]
         return "\n".join(lines)
@@ -152,19 +160,13 @@ class Character:
     def move(self, direction: Literal["stay", "go north", "go south", "go west", "go east"], silent: bool = False) -> None:
 
         # Move accordingly
+        # Move accordingly. Moving out of the open arena (past its edge, or
+        # into a part that has closed) does nothing.
         x, y = self.position
-        if direction == "stay":
-            pass
-        elif direction == "go north" and y < TERRAIN_RADIUS:
-            y += 1
-        elif direction == "go south" and y > -TERRAIN_RADIUS:
-            y -= 1
-        elif direction == "go west" and x > -TERRAIN_RADIUS:
-            x -= 1
-        elif direction == "go east" and x < TERRAIN_RADIUS:
-            x += 1
-        else:
-            pass
+        if direction in DIRECTIONS:
+            dx, dy = DIRECTIONS[direction]
+            if self.__game.is_open((x + dx, y + dy)):
+                x, y = x + dx, y + dy
         if self.position != (x, y):
             biome = self.__game.map_.cells[(x, y)].name.replace("|", " ")
             icon = self.__game.map_.cells[(x, y)].icon
@@ -212,7 +214,14 @@ class Character:
 
         # Check if the character's action is valid, and print a message to the
         # character's channel if it is
-        if action == "hunt":
+        # A hunt can name its target: "hunt <name>"
+        self.hunt_target = None
+        if action.startswith("hunt "):
+            self.hunt_target = action.removeprefix("hunt ")
+            action = "hunt"
+            self.__game.save_message("🔪🎯 You decided to hunt {target}...", fmt={"target": self.hunt_target}, channel=self.name, emphasis=True)
+            self.__game.save_message("🔪🎯 {character} decided to hunt {target}...", fmt={"character": self.name, "target": self.hunt_target}, channel="debug")
+        elif action == "hunt":
             self.__game.save_message("🔪🔪 You decided to hunt...", channel=self.name, emphasis=True)
             self.__game.save_message("🔪🔪 {character} decided to hunt...", fmt={"character": self.name}, channel="debug")
         elif action == "gather":
@@ -227,6 +236,9 @@ class Character:
         elif action == "run away":
             self.__game.save_message("🔪🌲 You decided to run away from the cornucopia...", channel=self.name, emphasis=True)
             self.__game.save_message("🔪🌲 {character} decided to run away from the cornucopia...", fmt={"character": self.name}, channel="debug")
+        elif action == "grab a bag":
+            self.__game.save_message("🎒🎒 You decided to grab a supply bag at the edge of the cornucopia...", channel=self.name, emphasis=True)
+            self.__game.save_message("🎒🎒 {character} decided to grab a supply bag...", fmt={"character": self.name}, channel="debug")
         elif action == "run towards":
             self.__game.save_message("🔪🩸 You decided to run towards the cornucopia...", channel=self.name, emphasis=True)
             self.__game.save_message("🔪🩸 {character} decided to run towards the cornucopia...", fmt={"character": self.name}, channel="debug")
@@ -328,7 +340,7 @@ class Character:
             damage *= 2
         elif self.__current_action == "rest":
             damage *= 4
-        elif self.__current_action == "run away":  # Only during the first turn
+        elif self.__current_action in ["run away", "grab a bag"]:  # Only during the first turn
             damage *= 2
         else:
             raise ValueError(f"Characters should not be able to be attacked while doing '{self.__current_action}'")
@@ -409,9 +421,12 @@ class Character:
 
     def gather(self) -> None:
         """
-        Gather resources. The character may find food, water, and weapons.
-        The probability of finding resources is lower at night.
+        Gather resources. On success, the character finds exactly the food
+        and water yields of their cell, and may also find a weapon. Success
+        is less likely at night.
         """
+        cell = self.__game.map_.cells[self.position]
+
         # Compute the success rate
         success_proba = RESOURCE_GATHER_PROBA_WHILE_GATHERING
         if self.__game.time == "night":
@@ -420,32 +435,20 @@ class Character:
         # If the character succeeded to gather
         if random_bool(success_proba):
 
-            # If the character found resources (and thus not a weapon)
-            if not random_bool(WEAPON_GATHER_PROBA_WHILE_GATHERING * self.__game.map_.cells[self.position].weapon_proba_multiplier):
-                resources = random.randint(MIN_RESOURCES_WHILE_GATHERING, MAX_RESOURCES_WHILE_GATHERING)
-                food = random.randint(0, resources)
-                water = resources - food
-                food *= self.__game.map_.cells[self.position].food_multiplier
-                water *= self.__game.map_.cells[self.position].water_multiplier
-                food = round(food)
-                water = round(water)
-                self.bag.food += food
-                self.bag.water += water
-                if food > 0 and water > 0:
-                    self.__game.save_message("🌾✅ You found some food and water", channel=self.name)
-                elif food > 0 and water == 0:
-                    self.__game.save_message("🌾✅ You found some food", channel=self.name)
-                elif food == 0 and water > 0:
-                    self.__game.save_message("🌾✅ You found some water", channel=self.name)
-                else:
-                    self.__game.save_message("🌾❌ You found nothing", channel=self.name)
-                self.__game.save_message("🌾✅ {character} gathered {food} food and {water} water".format(character=self.name, food=food, water=water), channel="debug")
-
-            # If a weapon is found instead
+            # Food and water: always the cell's yields
+            food, water = cell.food_yield, cell.water_yield
+            self.bag.food += food
+            self.bag.water += water
+            found = [f"{food} food"] * (food > 0) + [f"{water} water"] * (water > 0)
+            if found:
+                self.__game.save_message("🌾✅ You found {found}", fmt={"found": smart_join(found)}, channel=self.name)
             else:
+                self.__game.save_message("🌾❌ There is no food or water to find here", channel=self.name)
+            self.__game.save_message("🌾✅ {character} gathered {food} food and {water} water".format(character=self.name, food=food, water=water), channel="debug")
 
-                # Check if the weapon is dangerous or not
-                if random_bool(self.__game.map_.cells[self.position].dangerous_weapon_proba):
+            # Weapons: a separate, rarer find
+            if random_bool(WEAPON_GATHER_PROBA_WHILE_GATHERING * cell.weapon_proba_multiplier):
+                if random_bool(cell.dangerous_weapon_proba):
                     weapon_tuple: tuple = random.choice(WEAPONS)
                 else:
                     weapon_tuple: tuple = random.choice(NATURE_WEAPONS)
@@ -465,42 +468,35 @@ class Character:
 
     def hide(self):
         """
-        Hide. The character may find food, water, and weapons, but with
-        usually very low probabilities. The character is not impacted by the
-        time of day.
+        Hide. Nobody can attack the character, and they have a small chance
+        of finding 1 food or 1 water (among what the cell offers), or a
+        natural weapon. The time of day does not matter.
         """
+        cell = self.__game.map_.cells[self.position]
 
-        # If the character found resources of any kind
+        # If the character found something
         if random_bool(RESOURCE_GATHER_PROBA_WHILE_HIDING):
 
-            # If the character found resources (and thus not a weapon)
-            if not random_bool(WEAPON_GATHER_PROBA_WHILE_HIDING  * self.__game.map_.cells[self.position].weapon_proba_multiplier):
-                resources = random.randint(MIN_RESOURCES_WHILE_HIDING, MAX_RESOURCES_WHILE_HIDING)
-                food = random.randint(0, resources)
-                water = resources - food
-                food *= self.__game.map_.cells[self.position].food_multiplier
-                water *= self.__game.map_.cells[self.position].water_multiplier
-                food = round(food)
-                water = round(water)
-                self.bag.food += food
-                self.bag.water += water
-                if food > 0 and water > 0:
-                    self.__game.save_message("👻🌾 You found some food and water while hiding", channel=self.name)
-                elif food > 0 and water == 0:
-                    self.__game.save_message("👻🍒 You found some food while hiding", channel=self.name)
-                elif food == 0 and water > 0:
-                    self.__game.save_message("👻💧 You found some water while hiding", channel=self.name)
-                else:
-                    self.__game.save_message("👻❌ You found nothing while hiding", channel=self.name)
-                self.__game.save_message("👻✅ {character} found {food} food and {water} water while hiding".format(character=self.name, food=food, water=water), channel="debug")
-
-            # If a weapon is found instead
-            else:
-                weapon_tuple: tuple = random.choice(NATURE_WEAPONS)
+            # A natural weapon
+            if random_bool(WEAPON_GATHER_PROBA_WHILE_HIDING * cell.weapon_proba_multiplier):
+                weapon_tuple = random.choice(NATURE_WEAPONS)
                 weapon: Weapon = Weapon(name=weapon_tuple[0], damage=weapon_tuple[1])
                 self.bag.add_weapon(weapon)
                 self.__game.save_message("👻🔪 You found {weapon} while hiding".format(weapon=weapon.name), channel=self.name)
                 self.__game.save_message("👻🔪 {character} found {weapon} while hiding".format(character=self.name, weapon=weapon.name), channel="debug")
+
+            # Or 1 food or 1 water, if the cell has any
+            else:
+                available = ["food"] * (cell.food_yield > 0) + ["water"] * (cell.water_yield > 0)
+                if available:
+                    found = random.choice(available)
+                    if found == "food":
+                        self.bag.food += 1
+                        self.__game.save_message("👻🍒 You found some food while hiding", channel=self.name)
+                    else:
+                        self.bag.water += 1
+                        self.__game.save_message("👻💧 You found some water while hiding", channel=self.name)
+                    self.__game.save_message("👻✅ {character} found 1 {found} while hiding".format(character=self.name, found=found), channel="debug")
 
         # If the character found nothing
         else:
@@ -526,6 +522,67 @@ class Character:
         self.change_hype(HYPE_WHEN_RESTING)
 
 
+    def most_needed_gift(self) -> Literal["water", "food", "medicine", "weapon"] | None:
+        """
+        Returns what a sponsor gift should be: what the character lacks the
+        most, comparing how close each need is to running out. Returns None if
+        the character lacks nothing.
+        """
+        shortages = {
+            "water": self.turns_left_without("water") / MAX_THIRST,
+            "food": self.turns_left_without("food") / MAX_HUNGER,
+            "medicine": self.health / MAX_HEALTH,
+            "weapon": 0.7 if self.get_best_weapon().damage < 3 else 1.0,
+        }
+        gift, shortage = min(shortages.items(), key=lambda item: item[1])
+        return gift if shortage < 1 else None
+
+
+    def __receive_gift(self) -> None:
+        """
+        Receive a sponsor gift: what the character needs most, in a bigger
+        version if their hype is high enough. A gift costs some hype.
+        """
+        gift = self.most_needed_gift()
+        if gift is None:
+            self.__game.save_message("🎁❎ Your sponsors wanted to send you a gift, but you lack nothing", channel=self.name)
+            self.__game.save_message("🎁❎ {character} lacks nothing, so no gift was sent".format(character=self.name), channel="debug")
+            return
+
+        big = self.hype >= GIFT_BIG_HYPE
+        size = 1 if big else 0
+        adjective = "a big" if big else "a"
+        self.__game.save_message("🎁🎉 An unknown sponsor sent {adjective} gift to {character}".format(adjective=adjective, character=self.name), channel="public")
+        self.__game.save_message("🎁🎉 An unknown sponsor sent {adjective} gift to {character} (proba = {proba:.0%})".format(adjective=adjective, character=self.name, proba=self.hype / MAX_HYPE), channel="debug")
+
+        if gift == "water":
+            self.bag.water += GIFT_WATER[size]
+            content = f"{GIFT_WATER[size]} water"
+        elif gift == "food":
+            self.bag.food += GIFT_FOOD[size]
+            content = f"{GIFT_FOOD[size]} food"
+        elif gift == "medicine":
+            healed = min(self.health + GIFT_HEALTH[size], MAX_HEALTH) - self.health
+            self.health += healed
+            content = f"medicine (+{healed} health)"
+        else:
+            weapon_tuple = max(WEAPONS, key=lambda w: w[1]) if big else random.choice(WEAPONS)
+            self.bag.add_weapon(Weapon(name=weapon_tuple[0], damage=weapon_tuple[1]))
+            content = f"{weapon_tuple[0]} ({weapon_tuple[1]} damage)"
+        self.__game.save_message("🎁✅ You received {content} from an unknown sponsor", fmt={"content": content}, channel=self.name)
+        self.__game.save_message("🎁✅ {character} received {content}", fmt={"character": self.name, "content": content}, channel="debug")
+
+        # The gift also restores some mental
+        if self.mental < MAX_MENTAL:
+            self.mental += 1
+            self.__game.save_message("🎁❤️‍🩹 The gift made you feel a bit happier", channel=self.name)
+            self.__game.save_message("🎁❤️‍🩹 {character} feels a bit happier thanks to the gift".format(character=self.name), channel="debug")
+
+        # Update statistics, and pay for the gift
+        self.statistics["gifts_received"] += 1
+        self.hype = max(0, self.hype - GIFT_HYPE_COST)
+
+
     def evolve(self, time: Literal["day", "night"]) -> None:
 
         # Consume the rest flag now, so a cancelled rest cannot leak into the
@@ -535,62 +592,10 @@ class Character:
 
         # Hype: Each turn, a character might receive a gift if their hype is high enough
         if random_bool(self.hype / MAX_HYPE):
-            self.__game.save_message("🎁🎉 An unknown sponsor sent a gift to {character}".format(character=self.name), channel="public")
-            self.__game.save_message("🎁🎉 An unknown sponsor sent a gift to {character} (proba = {proba:.0%})".format(character=self.name, proba=self.hype / MAX_HYPE), channel="debug")
-            potential_gift = []
-            if self.bag.water == 0 and self.thirst < MAX_THIRST:
-                potential_gift.append("water")
-            if self.bag.food == 0 and self.hunger < MAX_HUNGER:
-                potential_gift.append("food")
-            if self.health < MAX_HEALTH:
-                potential_gift.append("medicine")
-            if len(self.bag.weapons) == 0:
-                potential_gift.append("weapon")
+            self.__receive_gift()
 
-            # If the fullfills at least one gift condition
-            if len(potential_gift) > 0:
-
-                # Choose a gift
-                gift = random.choice(potential_gift)
-                if gift == "water":
-                    delta_water = GIFT_WATER
-                    self.bag.water += delta_water
-                    self.__game.save_message("🎁💧 You received some water from an unknown sponsor", channel=self.name)
-                    self.__game.save_message("🎁💧 {character} received {water} water from an unknown sponsor".format(character=self.name, water=delta_water), channel="debug")
-                if gift == "food":
-                    delta_food = GIFT_FOOD
-                    self.bag.food += delta_food
-                    self.__game.save_message("🎁🍒 You received some food from an unknown sponsor", channel=self.name)
-                    self.__game.save_message("🎁🍒 {character} received {food} food from an unknown sponsor".format(character=self.name, food=delta_food), channel="debug")
-                if gift == "medicine":
-                    delta_health = GIFT_HEALTH
-                    self.health = min(self.health + delta_health, MAX_HEALTH)
-                    self.__game.save_message("🎁💊 You received some medicine from an unknown sponsor", channel=self.name)
-                    self.__game.save_message("🎁💊 {character}'s health was restored by {health} thanks to medicine sent by the unknown sponsor".format(character=self.name, health=delta_health), channel="debug")
-                if gift == "weapon":
-                    weapon_tuple: tuple = random.choice(WEAPONS)
-                    weapon: Weapon = Weapon(name=weapon_tuple[0], damage=weapon_tuple[1])
-                    self.bag.add_weapon(weapon)
-                    self.__game.save_message("🎁🔪 You received {weapon} from an unknown sponsor".format(weapon=weapon.name), channel=self.name)
-                    self.__game.save_message("🎁🔪 {character} received {weapon} from an unknown sponsor".format(character=self.name, weapon=weapon.name), channel="debug")
-
-                # The gift also restores some mental
-                if self.mental < MAX_MENTAL:
-                    self.mental += 1
-                    self.__game.save_message("🎁❤️‍🩹 The gift made you feel a bit happier", channel=self.name)
-                    self.__game.save_message("🎁❤️‍🩹 {character} feels a bit happier thanks to the gift".format(character=self.name), channel="debug")
-
-                # Update statistics
-                self.statistics["gifts_received"] += 1
-
-            # If the character has no need for a gift, the drone crashes
-            else:
-                self.__game.save_message("🎁❌ The drone sending your gift crashed in a tree and has been destroyed", channel=self.name)
-                self.__game.save_message("🎁❌ The gift for {character} could not be delivered".format(character=self.name), channel="debug")
-
-            # Lower the hype. Halving it (rather than setting it to a fixed
-            # value) makes sure that a gift never raises it.
-            self.hype //= 2
+        # Sponsors slowly lose interest in every tribute
+        self.hype = max(0, self.hype - HYPE_DECAY_PER_TURN)
 
         # If the character is the last one alive, skip the evolution to avoid
         # having no winner at all. TODO: this is a temporary fix, because the
@@ -708,8 +713,10 @@ class Character:
             self.__game.save_message("💀💀 {character} died for unknown reasons".format(character=self.name), channel="debug")
             return
 
-        # Clears the number of spotted characters
+        # Clears what the character noticed this turn
         self.current_spotted_characters = 0
+        self.spotted = []
+        self.hunt_target = None
 
         # Reset action (should be performed last)
         self.__current_action = "none"

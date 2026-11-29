@@ -197,6 +197,8 @@ def api(
                 continue
             else:
                 action = agent.interrogate()
+                if agent.avoids_danger:
+                    action = agent.avoid_danger(action)
                 # print(f"{agent.name} decided to {action}.")
 
             # Send the decision to the game
