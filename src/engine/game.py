@@ -33,10 +33,15 @@ class Game:
         self.phase: Literal["move", "act"] = "move"
         self.__headless = headless
 
-        # The edge of the arena where tonight's disaster will strike. It is
-        # chosen and announced at sunset, so tributes can leave it during the
-        # night's movement phase.
+        # The edge of the arena where the next disaster will strike, at the
+        # end of the current turn. It is chosen and announced when the turn
+        # starts, so tributes can leave it during the movement phase.
         self.hazard_region: Literal["north", "south", "east", "west"] | None = None
+
+        # Notable public events (gifts, alliances, betrayals), used by the
+        # recap at sunset. Deaths are read from the characters' statistics.
+        self.events: list[dict] = []
+        self.__recapped_events: int = 0
 
         # The open part of the arena, as the outermost open coordinate on each
         # side. Every night, one side moves one cell inwards, until only the
@@ -133,6 +138,7 @@ class Game:
             # If the character is the only one alive, announce the victory
             # instead of asking for an action
             if len(self.get_alive_characters(as_list=True)) == 1 and character.alive:
+                character.statistics["place"] = 1
                 self.save_message("🎉🎉 You have won the Hunger Games! 🎉🎉", channel=character.name, emphasis=True)
                 self.save_message(
                     "🎉🎉 {character} has won the Hunger Games! 🎉🎉",
@@ -189,6 +195,9 @@ class Game:
                     "available_actions": [action for action, _ in self.__get_options(c)] if c.alive else [],
                     "spotted": list(c.spotted),
                     "heard": list(c.heard),
+                    # The end-of-game summary, once the character's Games are
+                    # over (dead, or last one standing)
+                    "summary": self.get_summary(c) if not self.__headless and c.statistics["place"] is not None else "",
                 } for c in self.__characters
             },
             "debug": {
@@ -234,11 +243,11 @@ class Game:
                 if action in character.heard:
                     description += " · 👂 you heard someone"
                 if destination in danger_cells:
-                    description += " · 🔥 DEADLY TONIGHT"
+                    description += f" · 🔥 DEADLY {self.__burn_time().upper()}"
                 options.append((action, description))
             here = "stay where you are"
             if character.position in danger_cells:
-                here += " · 🔥 DEADLY TONIGHT"
+                here += f" · 🔥 DEADLY {self.__burn_time().upper()}"
             options.append(("stay", here))
             return options
 
@@ -246,10 +255,18 @@ class Game:
         hunt_chance = HUNT_SUCCESS_PROBABILITY * (NIGHT_PROBABILITY_FACTOR if night else 1)
         gather_chance = RESOURCE_GATHER_PROBA_WHILE_GATHERING * (NIGHT_PROBABILITY_FACTOR if night else 1)
         cell = self.map_.cells[character.position]
-        options = [
-            (f"hunt {name}", f"attack {name}, whom you spotted ({hunt_chance:.0%} to hit unless they hide); +{HYPE_WHEN_ATTACKING} hype per hit")
-            for name in character.spotted
-        ]
+        options = []
+        offerer = self.get_character(character.alliance_offer_from)
+        if offerer is not None and offerer.alive and character.ally is None and offerer.ally is None:
+            options.append((f"accept {offerer.name}", f"become {offerer.name}'s ally (they offered it)"))
+        for name in character.spotted:
+            if name == character.ally:
+                options.append((f"hunt {name}", f"betray your ally {name}: a sure hit with {BETRAYAL_DAMAGE_MULTIPLIER}x damage; sponsors love it (+{HYPE_WHEN_BETRAYING} hype)"))
+            else:
+                options.append((f"hunt {name}", f"attack {name}, whom you spotted ({hunt_chance:.0%} to hit unless they hide); +{HYPE_WHEN_ATTACKING} hype per hit"))
+        if character.ally is None:
+            for name in character.spotted[:MAX_ALLIANCE_OFFERS_SHOWN]:
+                options.append((f"ally {name}", f"offer {name} an alliance; they can accept during their next action"))
         options += [
             ("hunt", "search your cell for someone to attack" + (" (you spotted nobody)" if not character.spotted else "")),
             ("gather", f"find {cell.yields} here ({gather_chance:.0%} success), maybe a weapon; you take 2x damage if attacked"),
@@ -276,14 +293,27 @@ class Game:
             when = f"{icon} {self.time.capitalize()} {self.day}"
             cell = self.map_.cells[character.position]
             lines = [
-                f"{when} · {character.name}, you are {cell.location} ({coords(character.position)})",
+                f"{when} · {character.name}, you are {cell.location}" + (f" ({coords(character.position)})" if character.position != (0, 0) else ""),
                 "",
                 character.status(),
             ]
 
+            ally = self.get_character(character.ally)
+            if ally is not None:
+                if ally.position == character.position:
+                    where = "is here with you"
+                else:
+                    dx = ally.position[0] - character.position[0]
+                    dy = ally.position[1] - character.position[1]
+                    where = "is " + coords(dx, dy).replace(" of the Cornucopia", " of you")
+                lines += ["", f"🤝 Your ally {ally.name} {where}. Allies don't attack each other by chance, and defend each other."]
+            offerer = self.get_character(character.alliance_offer_from)
+            if self.phase == "act" and offerer is not None and character.ally is None:
+                lines += ["", f"🤝 {offerer.name} offered you an alliance. Accept it now, or the offer lapses."]
+
             danger_cells = self.get_danger_cells()
             if self.hazard_region is not None:
-                lines += ["", f"🔥 Warning: the {self.hazard_region} edge of the arena will burn tonight, then close for good."]
+                lines += ["", f"🔥 Warning: the {self.hazard_region} edge of the arena will burn {self.__burn_time()}, then close for good."]
                 if character.position in danger_cells:
                     lines.append("🔥 You are on it! " + ("Move inwards now." if self.phase == "move" else "You will have to run for your life."))
 
@@ -291,7 +321,7 @@ class Game:
                 closed_cells = [c for c in self.map_.cells if not self.is_open(c)]
                 legend = ">< you   ❓ unexplored"
                 if danger_cells:
-                    legend += "   🔥 burns tonight"
+                    legend += f"   🔥 burns {self.__burn_time()}"
                 if closed_cells:
                     legend += "   🚫 closed"
                 lines += [
@@ -301,9 +331,10 @@ class Game:
                         current_position=character.position,
                         danger_cells=danger_cells,
                         closed_cells=closed_cells,
+                        ally_cells=[ally.position] if ally is not None and ally.position != character.position else [],
                     ),
-                    legend,
-                    "Every night, one edge of the arena burns and closes, usually where tributes have the least hype.",
+                    legend + ("   🤝 your ally" if ally is not None and ally.position != character.position else ""),
+                    ("Every turn" if ARENA_CLOSES_EVERY_TURN else "Every night") + ", one edge of the arena burns and closes, usually where tributes have the least hype.",
                 ]
                 if character.heard:
                     lines += ["", "👂 You heard someone " + smart_join([f"to the {d.removeprefix('go ')}" for d in character.heard], sep=", ", last_sep=" and ") + "."]
@@ -316,6 +347,204 @@ class Game:
         width = max(len(action) for action, _ in options)
         for i, (action, description) in enumerate(options, start=1):
             lines.append(f"  {i}. {action:<{width}}  {description}")
+        return "\n".join(lines)
+
+
+    def get_character(self, name: str | None) -> Character | None:
+        """
+        Returns the character with that name, or None.
+        """
+        return next((c for c in self.__characters if c.name == name), None)
+
+
+    def log_event(self, kind: str, **data) -> None:
+        """
+        Records a notable public event, told in the recap at sunset.
+        """
+        self.events.append({"day": self.day, "time": self.time, "kind": kind, **data})
+
+
+    def __record_deaths(self) -> None:
+        """
+        Records when each newly dead character died and their final place.
+        Tributes who die in the same phase share the same place. Also ends
+        alliances with the dead, and between the last two tributes.
+        """
+        alive = self.get_alive_characters(as_list=True)
+        for character in self.__characters:
+            if not character.alive and character.statistics["death_day"] is None:
+                character.statistics["death_day"] = self.day
+                character.statistics["death_time"] = self.time
+                character.statistics["place"] = len(alive) + 1
+                ally = self.get_character(character.ally)
+                if ally is not None and ally.alive:
+                    ally.ally = None
+                    ally.log(f"Your ally {character.name} died")
+                    self.save_message("🤝💀 Your ally {name} has fallen", fmt={"name": character.name}, channel=ally.name)
+        if len(alive) == 2 and alive[0].ally == alive[1].name:
+            for character, other in [(alive[0], alive[1]), (alive[1], alive[0])]:
+                character.ally = None
+                self.save_message("🤝💔 Only you and {other} remain: your alliance is over", fmt={"other": other.name}, channel=character.name, emphasis=True)
+            self.log_event("alliance_over", a=alive[0].name, b=alive[1].name)
+
+
+    def __form_alliance(self, a: Character, b: Character) -> None:
+        a.ally, b.ally = b.name, a.name
+        a.alliance_offer_from = b.alliance_offer_from = None
+        for character, other in [(a, b), (b, a)]:
+            character.log(f"You allied with {other.name}")
+            self.save_message("🤝🤝 You are now allied with {other}", fmt={"other": other.name}, channel=character.name)
+        self.save_message("🤝🤝 {a} and {b} are now allies", fmt={"a": a.name, "b": b.name}, channel="debug")
+        self.log_event("alliance", a=a.name, b=b.name)
+
+
+    def __resolve_alliances(self, characters: list[Character]) -> None:
+        """
+        Resolves this turn's social actions. Acceptances of last turn's offers
+        come first; then unanswered offers lapse; then new offers are made.
+        Two tributes who offer each other an alliance in the same turn become
+        allies at once.
+        """
+        for character in characters:
+            if character.get_action() != "accept":
+                continue
+            other = self.get_character(character.social_target)
+            if (other is not None and other.alive and character.alliance_offer_from == other.name
+                    and character.ally is None and other.ally is None):
+                self.__form_alliance(character, other)
+            else:
+                self.save_message("🤝❌ The alliance offer is no longer valid", channel=character.name)
+
+        for character in self.get_alive_characters():
+            character.alliance_offer_from = None
+
+        for character in characters:
+            if character.get_action() != "ally" or character.ally is not None:
+                continue
+            other = self.get_character(character.social_target)
+            if other is None or not other.alive or other.ally is not None:
+                self.save_message("🤝❌ {other} did not answer your offer", fmt={"other": character.social_target}, channel=character.name)
+                continue
+            if other.get_action() == "ally" and other.social_target == character.name and other in characters:
+                self.__form_alliance(character, other)
+                continue
+            other.alliance_offer_from = character.name
+            self.save_message("🤝❔ You offered {other} an alliance. They can accept it during their next action", fmt={"other": other.name}, channel=character.name)
+            self.save_message("🤝❔ {character} offered you an alliance. You can accept it during your next action", fmt={"character": character.name}, channel=other.name)
+            self.save_message("🤝❔ {character} offered {other} an alliance", fmt={"character": character.name, "other": other.name}, channel="debug")
+
+
+    def __recap(self) -> str:
+        """
+        The story of the day, told to everybody at sunset: who fell and how,
+        who is dangerous, who the sponsors favour, alliances and betrayals.
+        """
+        causes = {
+            "thirst": "thirst",
+            "hunger": "hunger",
+            "madness": "lack of sleep",
+            "hazard": "the flames",
+            "health": "their wounds",
+            "gas": "the gas",
+        }
+        alive = self.get_alive_characters(as_list=True)
+        new_deaths = [c for c in self.__characters if not c.alive and c not in self.__announced_dead_characters]
+        self.__announced_dead_characters += new_deaths
+        events = self.events[self.__recapped_events:]
+        self.__recapped_events = len(self.events)
+
+        lines = [f"📜 The story of Day {self.day}"]
+        if new_deaths:
+            fallen = [
+                f"{c.name} ({'killed by ' + c.statistics['killed_by'] if c.statistics['cause_of_death'] == 'killed' else causes.get(c.statistics['cause_of_death'], 'unknown causes')})"
+                for c in new_deaths
+            ]
+            lines.append(f"💀 {len(new_deaths)} tribute{'s' if len(new_deaths) > 1 else ''} fell: " + smart_join(fallen, sep=", ", last_sep=" and "))
+        else:
+            lines.append("💀 Nobody fell. The audience is getting restless...")
+        for event in events:
+            if event["kind"] == "betrayal":
+                lines.append(f"🗡️ {event['traitor']} betrayed their ally {event['victim']}!")
+            elif event["kind"] == "alliance":
+                lines.append(f"🤝 {event['a']} and {event['b']} were seen joining forces")
+            elif event["kind"] == "alliance_over":
+                lines.append(f"💔 {event['a']} and {event['b']} are the last two: their alliance is over")
+        gifts = [e for e in events if e["kind"] == "gift"]
+        if gifts:
+            names = unique([e["character"] for e in gifts])
+            lines.append("🎁 Sponsors sent gifts to " + smart_join(names, sep=", ", last_sep=" and "))
+        killers = sorted([c for c in alive if c.statistics["kills"] > 0], key=lambda c: -c.statistics["kills"])
+        if killers:
+            top = killers[0]
+            lines.append(f"🔪 Most feared: {top.name} ({top.statistics['kills']} kill{'s' if top.statistics['kills'] > 1 else ''})")
+        armed = [c.name for c in alive if c.get_best_weapon().damage >= 3]
+        if armed:
+            lines.append("🗡️ Rumour has it that " + smart_join(armed[:4], sep=", ", last_sep=" and ") + (" carry" if len(armed) > 1 else " carries") + " real weapons")
+        favourite = max(alive, key=lambda c: c.hype, default=None)
+        if favourite is not None and favourite.hype >= 30:
+            lines.append(f"🎉 The sponsors' favourite: {favourite.name}")
+        lines.append(f"⚔️ {len(alive)} tribute{'s' if len(alive) > 1 else ''} remain{'' if len(alive) > 1 else 's'}")
+        return "\n".join(lines)
+
+
+    def get_summary(self, character: Character) -> str:
+        """
+        The end-of-game summary for one character: their place, how they
+        died, a hint about what could have saved them, and their key moments.
+        """
+        stats = character.statistics
+        total = len(self.__characters)
+        place = stats["place"]
+        ordinal = {1: "1st", 2: "2nd", 3: "3rd"}.get(place, f"{place}th")
+        lines = [f"🏁 Your Games, {character.name}", ""]
+        if place == 1:
+            lines.append(f"👑 You won, out of {total} tributes!")
+        else:
+            moment = f"{stats['death_time'].capitalize()} {stats['death_day']}" if stats["death_day"] else "the bloodbath"
+            if stats["death_day"] == 0:
+                moment = "the bloodbath"
+            lines.append(f"🏅 You finished {ordinal} out of {total}, and fell during {moment}.")
+        lines.append(f"🔪 {stats['kills']} kill{'s' if stats['kills'] != 1 else ''} · 🎁 {stats['gifts_received']} gift{'s' if stats['gifts_received'] != 1 else ''} · 🗺️ {len(character.visited_cells)} places explored")
+
+        cause = stats["cause_of_death"]
+        hint = None
+        if place != 1:
+            if cause == "killed":
+                lines.append(f"💀 Killed by {stats['killed_by']}, with {stats['killed_with']}, while you were doing '{stats['death_action']}'.")
+                hint = {
+                    "rest": "Resting takes 4x damage. When someone is around, hide or move away before resting.",
+                    "gather": "Gathering takes 2x damage. Gather where you spotted nobody, or hide when someone is near.",
+                    "run towards": "About 2 in 3 tributes who fight at the Cornucopia die there. Grabbing a bag is much safer.",
+                    "run away": "Running away is usually safe, but a fighter can still catch you.",
+                    "grab a bag": "Half of those who grab a bag get hit. With a little luck, it pays off.",
+                }.get(stats["death_action"], f"{stats['killed_by']} had a better weapon. Looting, gathering at the Cornucopia or high hype can get you one.")
+            elif cause in ["thirst", "hunger"]:
+                lines.append(f"💀 You died of {cause}.")
+                key = "water_yield" if cause == "thirst" else "food_yield"
+                icon = "💧" if cause == "thirst" else "🍒"
+                known = [(getattr(self.map_.cells[c], key), c) for c in character.visited_cells]
+                best_yield, best_cell = max(known, key=lambda item: item[0])
+                if best_yield >= 2:
+                    hint = f"The best source you knew was {self.map_.cells[best_cell].noun} ({icon}{best_yield}), {coords(best_cell)}. Gathering there before running out would have saved you."
+                else:
+                    hint = f"You never found a good source. Explore early: some places give {icon}2 or {icon}3 per gather."
+            elif cause == "hazard":
+                lines.append("💀 You were caught by the flames.")
+                hint = "The burning edge is announced the turn before. Moving inwards during the movement phase keeps you safe."
+            elif cause == "gas":
+                lines.append("💀 You choked on the Gamemakers' gas.")
+                hint = "Once only the Cornucopia is left, the gas wears everybody down. Strike first, and keep your health up."
+            elif cause == "madness":
+                lines.append("💀 Lack of sleep drove you mad.")
+                hint = "Every night without rest costs energy, then your mind. Rest at night when your energy is low."
+        if hint:
+            lines.append(f"💡 {hint}")
+
+        if stats["timeline"]:
+            lines += ["", "Your key moments:"]
+            for day, time, text in stats["timeline"][-10:]:
+                when = "Bloodbath" if day == 0 else f"{time.capitalize()} {day}"
+                lines.append(f"  {when:<9} {text}")
         return "\n".join(lines)
 
 
@@ -336,6 +565,7 @@ class Game:
 
             # Resolve the first turn
             self.__resolve_first_turn()
+            self.__record_deaths()
 
             # Pass time manually
             self.day = 1
@@ -366,7 +596,7 @@ class Game:
                     self.save_message("🔥❎ Every tribute is in the deadly zone: the Gamemakers held back", channel="debug")
                     self.hazard_region = None
 
-            if self.time == "night" and self.hazard_region is not None:
+            if self.hazard_region is not None:
 
                 # Resolve the hazard announced at sunset. Tributes still in
                 # the region have to run instead of acting.
@@ -382,11 +612,17 @@ class Game:
                 # Resolve actions
                 self.__resolve_actions()
 
+            # Record deaths from the actions before time passes
+            self.__record_deaths()
+
             # Pass time
             self.__pass_time()
 
             # Update the game phase
             self.phase = "move"
+
+        # Record who died during this update
+        self.__record_deaths()
 
         # Before each movement phase, tributes may hear others nearby
         if self.phase == "move":
@@ -430,6 +666,7 @@ class Game:
         for character in bag_characters:
             character.bag.food += BAG_FOOD
             character.bag.water += BAG_WATER
+            character.log(f"You grabbed a bag with {BAG_FOOD} food and {BAG_WATER} water")
             self.save_message("🎒✅ You grabbed a bag with {food} food and {water} water", fmt={"food": BAG_FOOD, "water": BAG_WATER}, channel=character.name)
             self.save_message("🎒✅ {character} grabbed a supply bag", fmt={"character": character.name}, channel="public", anti_channels=[character.name])
             self.save_message("🎒✅ {character} grabbed a supply bag", fmt={"character": character.name}, channel="debug")
@@ -447,6 +684,7 @@ class Game:
             weapon_tuple: tuple = random.choice(WEAPONS)
             weapon: Weapon = Weapon(name=weapon_tuple[0], damage=weapon_tuple[1])
             character.bag.add_weapon(weapon)
+            character.log(f"You fought your way to {weapon.name} ({weapon.damage} damage)")
             self.save_message(
                 "🔪➕ You found {weapon}",
                 fmt={"weapon": weapon.name},
@@ -470,7 +708,11 @@ class Game:
                 victim = random.choice(potential_victims)
                 victim.alive = False
                 victim.statistics["cause_of_death"] = "killed"
+                victim.statistics["killed_by"] = character.name
+                victim.statistics["killed_with"] = weapon.name
+                victim.statistics["death_action"] = "run towards"
                 character.statistics["kills"] += 1
+                character.log(f"You killed {victim.name} at the Cornucopia")
                 self.save_message(
                     "🔪💀 You managed to slay {attacked}",
                     fmt={"attacked": victim.name},
@@ -570,7 +812,7 @@ class Game:
         for character in self.get_alive_characters():
             others = [c for c in self.__get_characters_in_cell(character.position) if c != character]
             visibility = self.map_.cells[character.position].visibility_proba
-            character.spotted = [c.name for c in others if random_bool(visibility)]
+            character.spotted = [c.name for c in others if c.name == character.ally or random_bool(visibility)]
             character.current_spotted_characters = len(character.spotted)
             if character.spotted:
                 names = smart_join(character.spotted, sep=", ", last_sep=" and ")
@@ -602,9 +844,43 @@ class Game:
         )
 
 
+    def __release_gas(self) -> None:
+        """
+        Sudden death: once only the Cornucopia is left open, a gas costs every
+        tribute SUDDEN_DEATH_DAMAGE health at the end of each turn. It never
+        kills every remaining tribute at once: the healthiest one survives.
+        """
+        alive = self.get_alive_characters(as_list=True)
+        if any(bound != 0 for bound in self.bounds.values()) or len(alive) <= 1:
+            return
+        for channel in ["public", "debug"] + [c.name for c in alive]:
+            self.save_message("☠️☠️ The Gamemakers flood the Cornucopia with a choking gas", channel=channel, emphasis=True)
+        if all(c.health <= SUDDEN_DEATH_DAMAGE for c in alive):
+            survivor = max(alive, key=lambda c: (c.health, random.random()))
+        else:
+            survivor = None
+        for character in alive:
+            character.health = max(character.health - SUDDEN_DEATH_DAMAGE, 1 if character == survivor else 0)
+            self.save_message("☠️🤕 The gas burns your lungs ({health}/{max_health} HP left)", fmt={"health": character.health, "max_health": MAX_HEALTH}, channel=character.name)
+            if character.health == 0:
+                character.alive = False
+                character.statistics["cause_of_death"] = "gas"
+                character.log("The gas got you")
+                self.save_message("💀☠️ {character} choked on the gas", fmt={"character": character.name}, channel="debug")
+                for channel in [c.name for c in self.__characters if c != character]:
+                    self.save_message("💀💀 A tribute has fallen", channel=channel)
+
+
+    def __burn_time(self) -> str:
+        """
+        When the announced disaster strikes: at the end of the current turn.
+        """
+        return "tonight" if self.time == "night" else "today"
+
+
     def get_danger_cells(self) -> list[tuple[int, int]]:
         """
-        The cells that will burn tonight, or an empty list.
+        The cells that will burn at the end of this turn, or an empty list.
         """
         return self.__get_cells_in_region(self.hazard_region) if self.hazard_region else []
 
@@ -679,6 +955,10 @@ class Game:
         are attacked will not be able to act.
         """
 
+        # Alliances are settled before anything else
+        acting = characters_subset if characters_subset is not None else self.get_alive_characters(as_list=True)
+        self.__resolve_alliances(acting)
+
         cells = list(itertools.product(range(-TERRAIN_RADIUS, TERRAIN_RADIUS + 1), repeat=2))
         random.shuffle(cells)
         for x, y in cells:
@@ -722,13 +1002,14 @@ class Game:
                     # search the cell for someone
                     potential_victims = [
                         c for c in characters_in_the_cell
-                        if c.name in attacker.spotted and c.get_action() != "hide"
+                        if c.name in attacker.spotted and c.get_action() != "hide" and c.name != attacker.ally
                     ]
                     if not potential_victims:
                         potential_victims = [
                             c for c in characters_in_the_cell
                             if c != attacker
                             and c.get_action() != "hide"
+                            and c.name != attacker.ally
                             and random_bool(self.map_.cells[(x, y)].visibility_proba)
                         ]
                     if len(potential_victims) > 0:
@@ -765,8 +1046,20 @@ class Game:
             # End with hunts: resolve attacks
             for attacker, attacked in attacks.items():
 
+                # Betraying an ally: a sure hit with extra damage
+                if attacker.alive and attacked.alive and attacker.ally == attacked.name:
+                    attacker.ally = attacked.ally = None
+                    self.save_message("🗡️🗡️ You betrayed your ally {attacked}!", fmt={"attacked": attacked.name}, channel=attacker.name, emphasis=True)
+                    self.save_message("🗡️🗡️ Your ally {attacker} betrayed you!", fmt={"attacker": attacker.name}, channel=attacked.name, emphasis=True)
+                    self.save_message("🗡️🗡️ {attacker} betrayed {attacked}", fmt={"attacker": attacker.name, "attacked": attacked.name}, channel="debug")
+                    attacker.log(f"You betrayed {attacked.name}")
+                    attacked.log(f"Your ally {attacker.name} betrayed you")
+                    self.log_event("betrayal", traitor=attacker.name, victim=attacked.name)
+                    attacker.attack(attacked, multiplier=BETRAYAL_DAMAGE_MULTIPLIER)
+                    attacker.change_hype(HYPE_WHEN_BETRAYING)
+
                 # Check that both characters are still alive
-                if attacker.alive and attacked.alive:
+                elif attacker.alive and attacked.alive:
 
                     # Check for probability of success
                     success_proba = HUNT_SUCCESS_PROBABILITY
@@ -776,6 +1069,19 @@ class Game:
                     # Attack if everything is fine
                     if random_bool(success_proba):
                         attacker.attack(attacked)
+
+                        # The victim's ally, if they are here and able to,
+                        # strikes back
+                        defender = self.get_character(attacked.ally)
+                        if (defender is not None and defender.alive and attacker.alive
+                                and defender.position == attacked.position and defender != attacker
+                                and defender in characters_in_the_cell
+                                and defender.get_action() not in ["hide", "rest"]):
+                            self.save_message("🤝🛡️ {defender} came to your defence", fmt={"defender": defender.name}, channel=attacked.name)
+                            self.save_message("🤝🛡️ You came to {attacked}'s defence", fmt={"attacked": attacked.name}, channel=defender.name)
+                            self.save_message("🤝🛡️ {defender} defended {attacked}", fmt={"defender": defender.name, "attacked": attacked.name}, channel="debug")
+                            if random_bool(success_proba):
+                                defender.attack(attacker)
 
                     # If the attack failed
                     else:
@@ -917,58 +1223,38 @@ class Game:
         else:
             for channel in ["public", "debug"] + [c.name for c in self.__characters]:
                 self.save_message("🌙🌞 The sun rises...", channel=channel, emphasis=True)
-            self.day += 1
 
-        # Make characters evolve
+        # Make characters evolve, and record who died of it during the turn
+        # that just ended
         for character in self.get_alive_characters():
             character.evolve(self.time)
+        self.__release_gas()
+        self.__record_deaths()
 
         if self.time == "day":
             self.time = "night"
         else:
             self.time = "day"
+            self.day += 1
 
-        # Announce deaths (only at end of day)
+        # Tell the story of the day (only at sunset)
         if self.time == "night":
-            new_deaths = [character for character in self.__characters if not character.alive and character not in self.__announced_dead_characters]
+            recap = self.__recap()
             for channel in ["public", "debug"] + [c.name for c in self.__characters]:
-                if len(new_deaths) > 0:
-                    self.save_message("💀🫡 The fallen:", channel=channel, emphasis=True)
-                    for character in new_deaths:
-                        self.save_message(
-                            "- {character}",
-                            fmt={"character": character.name},
-                            channel=channel,
-                        )
-                        self.__announced_dead_characters.append(character)
+                self.save_message(recap.replace("{", "{{").replace("}", "}}"), channel=channel, emphasis=True)
+            self.save_message("⚔️⚔️ The standing: " + ", ".join(c.name for c in self.get_alive_characters()), channel="debug")
 
-            # Announce the remaining tributes
-            for channel in ["public", "debug"] + [c.name for c in self.__characters]:
-                if channel == "debug":
-                    self.save_message("⚔️⚔️ The standing:", channel="debug", emphasis=True)
-                    for character in self.get_alive_characters():
-                        self.save_message(
-                            "- {character}",
-                            fmt={"character": character.name},
-                            channel="debug",
-                        )
-                else:
-                    self.save_message(
-                        "⚔️⚔️ {number} tributes remain standing",
-                        fmt={"number": len(self.get_alive_characters(as_list=True))},
-                        channel=channel,
-                        emphasis=True,
-                    )
-
-            # Choose where tonight's disaster will strike, and warn everybody
-            # so they can get away from it during the night's movement
+        # Choose where the next disaster will strike, and warn everybody so
+        # they can get away from it during the coming movement phase. It
+        # happens every night, or every turn if ARENA_CLOSES_EVERY_TURN.
+        if self.time == "night" or ARENA_CLOSES_EVERY_TURN:
             if len(self.get_alive_characters(as_list=True)) > 1 and random_bool(EVENT_PROBABILITY):
                 self.hazard_region = self.__choose_closing_side()
             if self.hazard_region is not None:
                 for channel in ["public", "debug"] + [c.name for c in self.get_alive_characters()]:
                     self.save_message(
-                        "🔥⚠️ The Gamemakers have announced that the {region} edge of the arena will burn tonight, then close for good",
-                        fmt={"region": self.hazard_region},
+                        "🔥⚠️ The Gamemakers have announced that the {region} edge of the arena will burn {when}, then close for good",
+                        fmt={"region": self.hazard_region, "when": self.__burn_time()},
                         channel=channel,
                         emphasis=True,
                     )

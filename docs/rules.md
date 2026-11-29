@@ -53,6 +53,18 @@ You can choose between:
 - They usually pick the edge where tributes have the least hype
 - Leave it during the night's movement. Tributes still on it at night cannot act: they run inwards, and may not make it
 - Once burnt, that edge is closed for good (🚫 on the map). Night after night, the arena shrinks until only the Cornucopia remains
+- Then a gas wears everybody down every turn, until a winner remains
+
+### Alliances
+- When you spot a tribute, you can offer them an alliance. They can accept it during their next action; if they don't, the offer lapses. Two tributes who offer each other an alliance in the same turn become allies at once
+- Allies never attack each other by chance, always see each other when they share a cell, and know where the other is (🤝 on the map)
+- If you are attacked while your ally is with you (and not hiding or resting), they strike back
+- You can betray your ally by hunting them: a sure hit with double damage, and sponsors love it
+- You can only have one ally at a time. When only the two of you remain, the alliance ends
+
+### The Story of the Day
+- Every evening, a recap tells who fell and how, who is most feared, who carries real weapons, who the sponsors favour, and which alliances formed or broke
+- When your Games end, a summary shows your place, how you died, a tip on what could have saved you, and your key moments
 
 ### Combat
 - Better weapons deal more damage

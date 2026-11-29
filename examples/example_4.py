@@ -12,6 +12,7 @@ from src.shared import utils
 
 # Importing other modules
 from typing import List, Tuple
+import random
 
 
 if __name__ == '__main__':
@@ -102,6 +103,19 @@ if __name__ == '__main__':
         error_message="Invalid gender. Please enter 'm' or 'f'.",
         default="f",
     )]
+    short_game = utils.smart_input(
+        prompt="Quick game with one tribute per district (12), or full Games (24)? (q/f): ",
+        validator=lambda x: x in ["q", "f"],
+        error_message="Invalid choice. Please enter 'q' or 'f'.",
+        default="q",
+    ) == "q"
+
+    # In a quick game, each district sends one tribute: the player for their
+    # own district, and a random one for the others
+    if short_game:
+        sent = {district_: random.choice(["male", "female"]) for district_ in range(1, 13)}
+        sent[district] = gender
+        tributes = {key: value for key, value in tributes.items() if sent[key[0]] == key[1]}
 
     # Create agents
     agents = []

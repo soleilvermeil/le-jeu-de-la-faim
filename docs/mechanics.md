@@ -68,6 +68,7 @@ All values below come from [`src/engine/constants.py`](../src/engine/constants.p
 | Hunting, gathering | 0 |
 | Resting | −10 |
 | Hiding | −30 |
+| Betraying your ally | +30 (on top of the hit) |
 | Every turn | −5 |
 | Receiving a gift | −30 |
 
@@ -84,9 +85,24 @@ All values below come from [`src/engine/constants.py`](../src/engine/constants.p
 - Every survivor ends up in a cell next to the Cornucopia
 
 ### The Shrinking Arena
-- Every evening (at sunset), one side of the open arena is chosen to burn that night. Sides where tributes have a lower average hype are more likely; if nobody stands on any side, any side can be chosen. A side that holds every remaining tribute is never chosen
-- The choice is announced to everyone, and the night's map shows the burning cells with 🔥
-- During the night's action phase, tributes still on that side do not act: each runs one cell inwards, and survives 50% of the time
-- The side then closes for good (🚫 on the map): nobody can enter it any more. After 8 nights, only the Cornucopia remains open
+- Every evening, one side of the open arena is chosen to burn at the end of the night (with `ARENA_CLOSES_EVERY_TURN = True`, this happens at the start of every turn instead). Sides where tributes have a lower average hype are more likely; if nobody stands on any side, any side can be chosen. A side that holds every remaining tribute is never chosen
+- The choice is announced to everyone, and the map shows the burning cells with 🔥
+- During the action phase, tributes still on that side do not act: each runs one cell inwards, and survives 50% of the time
+- The side then closes for good (🚫 on the map): nobody can enter it any more. After 8 closings, only the Cornucopia remains open
 - If every remaining tribute is on the burning side when it strikes, the disaster is called off
+- Sudden death: once only the Cornucopia is open, a gas costs every tribute 3 health at the end of each turn (`SUDDEN_DEATH_DAMAGE`). If it would kill every remaining tribute, the healthiest one keeps 1 health
 - Computer-controlled tributes always move away from the burning side
+
+### Alliances
+- "ally <name>" (for a tribute you spotted, while you have no ally) offers an alliance; it takes your action. At most 2 such offers are listed (`MAX_ALLIANCE_OFFERS_SHOWN`)
+- The offer can be accepted with "accept <name>" during the target's next action phase, which also takes their action. Unanswered offers then lapse. Two tributes who offer each other an alliance in the same turn become allies at once
+- Social actions are resolved before every other action of the turn, so a new ally is already protected that turn
+- Allies: a plain "hunt" never targets your ally; allies in the same cell always spot each other; each one's prompt says where the other is, and the map shows them with 🤝
+- Defence: when an attack on you hits, your ally strikes back at the attacker if they are in the same cell and neither hiding nor resting (with the usual hit chance)
+- Betrayal: "hunt <ally>" always hits, deals ×2 damage (`BETRAYAL_DAMAGE_MULTIPLIER`) on top of the usual multipliers, gives +30 hype (`HYPE_WHEN_BETRAYING`) on top of the usual hype, and ends the alliance
+- An alliance ends when one ally dies, and when the two allies are the last tributes standing
+- Being attacked while offering or accepting an alliance takes ×1 damage
+
+### Recaps and summaries
+- At sunset, everybody gets the story of the day: the fallen and their cause of death (with the killer's name), alliances formed or broken, betrayals, who received gifts, the most feared tribute (most kills), who carries real weapons (up to 4 names), the sponsors' favourite (highest hype, at least 30), and how many remain
+- When a tribute's Games end, they get a summary: their place (tributes who die in the same phase share it), when they fell, their kills, gifts and places explored, how they died, a tip based on the cause of death, and their last 10 key moments
